@@ -46,11 +46,11 @@ layout(push_constant) uniform consts {
     int containerOffsetOut;
     int containerStrideV; // used to check for nv12 and as input or output stride for V-plane
     int containerOffsetV; // used with nv12 as input or output offset for V-plane
-    int shift;            // 5 for 10bit, 3 for 12bit, and 1 for 14bit
+    int bitDepth;
     int sharpenStrength;  // 0 disables sharpening, otherwise U16 strength (in-direction: unused)
     int nv21Swap;         // non-zero -> input chroma is VU rather than UV
-};
-    // clang-format on
+} pc;
+// clang-format on
 
 #include "common.glsl"
 
@@ -59,38 +59,38 @@ void main()
     const uint x = gl_GlobalInvocationID.x;
     const uint y = gl_GlobalInvocationID.y;
 
-    if (y >= height) {
+    if (y >= pc.height) {
         return;
     }
 
-    if (x * (bit8 ? 4 : 2) >= width) {
+    if (x * (bit8 ? 4 : 2) >= pc.width) {
         return;
     }
 
     if (bit8) {
-        if (nv12 && containerStrideV != 0) {
-            if (4 * x < width) {
+        if (nv12 && pc.containerStrideV != 0) {
+            if (4 * x < pc.width) {
                 const ivec4 pixels = toInternalFrom8bit(
-                    unpack8bit(src.samples[containerOffsetIn + x + y * containerStrideIn]));
-                const ivec4 uv = (nv21Swap != 0) ? pixels.yxwz : pixels;
-                dst.samples[containerOffsetOut + x + y * containerStrideOut] =
+                    unpack8bit(src.samples[pc.containerOffsetIn + x + y * pc.containerStrideIn]));
+                const ivec4 uv = (pc.nv21Swap != 0) ? pixels.yxwz : pixels;
+                dst.samples[pc.containerOffsetOut + x + y * pc.containerStrideOut] =
                     pack16bitInternals(ivec2(uv.x, uv.z));
-                dst.samples[containerOffsetV + x + y * containerStrideV] =
+                dst.samples[pc.containerOffsetV + x + y * pc.containerStrideV] =
                     pack16bitInternals(ivec2(uv.y, uv.w));
             }
         } else {
             const ivec4 pixels = toInternalFrom8bit(
-                unpack8bit(src.samples[containerOffsetIn + x + y * containerStrideIn]));
-            dst.samples[containerOffsetOut + 2 * x + y * containerStrideOut] =
+                unpack8bit(src.samples[pc.containerOffsetIn + x + y * pc.containerStrideIn]));
+            dst.samples[pc.containerOffsetOut + 2 * x + y * pc.containerStrideOut] =
                 pack16bitInternals(pixels.xy);
-            if (4 * x + 2 < width) {
-                dst.samples[containerOffsetOut + 2 * x + 1 + y * containerStrideOut] =
+            if (4 * x + 2 < pc.width) {
+                dst.samples[pc.containerOffsetOut + 2 * x + 1 + y * pc.containerStrideOut] =
                     pack16bitInternals(pixels.zw);
             }
         }
     } else {
         const ivec2 pixels = toInternalFrom16bit(
-            unpack16bit(src.samples[containerOffsetIn + x + y * containerStrideIn]), shift);
-        dst.samples[containerOffsetOut + x + y * containerStrideOut] = pack16bitInternals(pixels);
+            unpack16bit(src.samples[pc.containerOffsetIn + x + y * pc.containerStrideIn]), 15 - pc.bitDepth);
+        dst.samples[pc.containerOffsetOut + x + y * pc.containerStrideOut] = pack16bitInternals(pixels);
     }
 }

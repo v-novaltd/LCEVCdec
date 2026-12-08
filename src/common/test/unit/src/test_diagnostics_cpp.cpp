@@ -148,8 +148,6 @@ TEST_F(DiagnosticsTest, LogFormats)
     EXPECT_EQ(get(), "Info: Test 9769876\n");
     VNLogInfo("Test %u", 0);
     EXPECT_EQ(get(), "Info: Test 0\n");
-    //    VNLogInfo("Test %u", UINT_MAX);
-    //    EXPECT_EQ(get(), "Info: Test \n");
 
     VNLogInfo("Test %s", "string");
     EXPECT_EQ(get(), "Info: Test string\n");
@@ -191,7 +189,6 @@ TEST_F(DiagnosticsTest, LogFormatTypes)
 
 TEST_F(DiagnosticsTest, LogLevels)
 {
-    //    VNFatal("Test %s", "string");
     VNLogError("Level %d", 42);
     EXPECT_EQ(get(), "Error: Level 42\n");
     VNLogWarning("Level %d", 42);

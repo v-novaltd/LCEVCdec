@@ -21,14 +21,16 @@
 layout(local_size_x_id = SPECID_LOCAL_SIZE_X, local_size_y_id = SPECID_LOCAL_SIZE_Y,
        local_size_z_id = SPECID_LOCAL_SIZE_Z) in;
 
+const int outputBitDepth = 10;
 #include "convert_out_common.glsl"
+#include "convert_out_fixed_quantization.glsl"
 
 void main()
 {
     const int blockX = int(gl_GlobalInvocationID.x);
     const int blockY = int(gl_GlobalInvocationID.y);
     const int y = blockY << 1;
-    if ((blockX << 1) >= width || y >= height) {
+    if ((blockX << 1) >= pc.width || y >= pc.height) {
         return;
     }
 
@@ -36,23 +38,24 @@ void main()
     uvec2 outputY1;
     if (sharpen) {
         const int x = blockX << 1;
-        outputY0 = uvec2(sharpenPixel(x, y, 5), sharpenPixel(x + 1, y, 5)) << 6;
-        outputY1 = uvec2(sharpenPixel(x, y + 1, 5), sharpenPixel(x + 1, y + 1, 5)) << 6;
+        outputY0 = uvec2(sharpenPixel(x, y), sharpenPixel(x + 1, y)) << 6;
+        outputY1 = uvec2(sharpenPixel(x, y + 1), sharpenPixel(x + 1, y + 1)) << 6;
     } else {
-        const ivec2 y0 = loadInternalPair(blockX, y, containerStrideIn, containerOffsetIn,
-                                          containerStrideTemporal0, containerOffsetTemporal0);
-        const ivec2 y1 = loadInternalPair(blockX, y + 1, containerStrideIn, containerOffsetIn,
-                                          containerStrideTemporal0, containerOffsetTemporal0);
-        outputY0 = fromInternalTo16bit(y0, 5) << 6;
-        outputY1 = fromInternalTo16bit(y1, 5) << 6;
+        const ivec2 y0 = loadInternalPair(blockX, y, pc.containerStrideIn, pc.containerOffsetIn,
+                                          pc.containerStrideTemporal0, pc.containerOffsetTemporal0);
+        const ivec2 y1 = loadInternalPair(blockX, y + 1, pc.containerStrideIn, pc.containerOffsetIn,
+                                          pc.containerStrideTemporal0, pc.containerOffsetTemporal0);
+        outputY0 = toOutputValue(y0) << 6;
+        outputY1 = toOutputValue(y1) << 6;
     }
-    dst.samples[uint(containerOffsetOut + y * containerStrideOut + blockX)] = pack16bit(outputY0);
-    dst.samples[uint(containerOffsetOut + (y + 1) * containerStrideOut + blockX)] = pack16bit(outputY1);
+    dst.samples[uint(pc.containerOffsetOut + y * pc.containerStrideOut + blockX)] = pack16bit(outputY0);
+    dst.samples[uint(pc.containerOffsetOut + (y + 1) * pc.containerStrideOut + blockX)] =
+        pack16bit(outputY1);
 
-    const int u = loadInternalValue(blockX, blockY, containerStrideU, containerOffsetU,
-                                    containerStrideTemporal1, containerOffsetTemporal1);
-    const int v = loadInternalValue(blockX, blockY, containerStrideV, containerOffsetV,
-                                    containerStrideTemporal2, containerOffsetTemporal2);
-    dst.samples[uint(containerOffsetUVOut + blockY * containerStrideUVOut + blockX)] =
-        pack16bit(fromInternalTo16bit(ivec2(u, v), 5) << 6);
+    const int u = loadInternalValue(blockX, blockY, pc.containerStrideU, pc.containerOffsetU,
+                                    pc.containerStrideTemporal1, pc.containerOffsetTemporal1);
+    const int v = loadInternalValue(blockX, blockY, pc.containerStrideV, pc.containerOffsetV,
+                                    pc.containerStrideTemporal2, pc.containerOffsetTemporal2);
+    dst.samples[uint(pc.containerOffsetUVOut + blockY * pc.containerStrideUVOut + blockX)] =
+        pack16bit(toOutputValue(ivec2(u, v)) << 6);
 }

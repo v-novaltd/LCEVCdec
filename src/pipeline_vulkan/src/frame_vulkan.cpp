@@ -14,7 +14,10 @@
 
 #include "frame_vulkan.h"
 
+#include "compute_vulkan.h"
+#include "frame_context_vulkan.h"
 #include "from_base.h"
+#include "picture_vulkan.h"
 #include "tasks_vulkan.h"
 #include "temporal_buffer_vulkan.h"
 
@@ -122,6 +125,44 @@ uint32_t FrameVulkan::getTotalGpuCommandBufferSize(LdeLOQIndex loq) const
     }
 
     return totalBufferSize;
+}
+
+bool FrameVulkan::needsTemporalAdd(const PictureVulkan* temporalPicture, const VulkanFrameContext* context) const
+{
+    if (!temporalPicture || !temporalPicture->buffer) {
+        return false;
+    }
+    const auto state = context ? context->temporalBufferState(*temporalPicture)
+                               : temporalPicture->temporalBufferState;
+    return shouldAddTemporal(state == TemporalBufferState::ContainsResiduals);
+}
+
+bool FrameVulkan::canFuseYuvUpscaleToRgba(const std::array<uint32_t, LOQEnhancedCount>& commandBufferSizes,
+                                          bool addTemporal, bool highlightResiduals) const
+{
+    if (!globalConfig || !basePicture || !outputPicture || commandBufferSizes[LOQ1] != 0 ||
+        globalConfig->chroma != CT420 || globalConfig->scalingModes[LOQ1] != Scale0D ||
+        globalConfig->scalingModes[LOQ0] != Scale2D) {
+        return false;
+    }
+
+    // The fused shader filters the entire stored base picture.
+    const auto& crop = basePicture->margins;
+    if (crop.left || crop.top || crop.right || crop.bottom) {
+        return false;
+    }
+
+    if (!ComputeVulkan::supportsUpscaleToRgba(*fromPipeline(basePicture),
+                                              *fromPipeline(outputPicture), baseBitdepth)) {
+        return false;
+    }
+    if (commandBufferSizes[LOQ0] == 0 && !addTemporal) {
+        return true;
+    }
+    // New LOQ0 commands can update history even when there are no retained residuals yet.
+    return globalConfig->temporalEnabled && !isPassthrough() && numEnhancedPlanes() == 1 &&
+           !highlightResiduals && globalConfig->width == outputPicture->layout.width &&
+           globalConfig->height == outputPicture->layout.height;
 }
 
 bool FrameVulkan::setComputeOutcome(VulkanComputeOutcome outcome)

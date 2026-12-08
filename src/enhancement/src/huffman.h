@@ -81,12 +81,6 @@ typedef struct HuffmanStream
  *  \return True on success, otherwise false. */
 bool huffmanStreamInitialize(HuffmanStream* stream, const uint8_t* data, size_t size);
 
-/*! \brief Get number of remaining bits on the HuffmanStream */
-static inline size_t huffmanStreamGetRemainingBits(const HuffmanStream* stream)
-{
-    return (size_t)stream->bitCount + bytestreamRemaining(&stream->byteStream) * 8;
-}
-
 /*! \brief Top up the bit buffer so that at least min(56, remaining-in-stream) bits are available.
  *
  * In the common case (8 or more bytes left in the stream) this is a single unaligned 8-byte load.

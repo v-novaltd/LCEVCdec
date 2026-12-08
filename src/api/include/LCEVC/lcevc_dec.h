@@ -134,10 +134,10 @@ typedef enum LCEVC_ColorRange
 } LCEVC_ColorRange;
 
 /*!
- * This enum represents the colour primaries with values as defined in Table 2 of ITU-T Rec. H.273 v2 (07/2021) and ISO/IEC TR 23091-4:2021 (twinned doc).
+ * This enum represents the color primaries with values as defined in Table 2 of ITU-T Rec. H.273 v2 (07/2021) and ISO/IEC TR 23091-4:2021 (twinned doc).
  * https://www.itu.int/ITU-T/recommendations/rec.aspx?id=14661&lang=en
- * Note: these enumerated values can be safely cast to and from integers when interoperating with the above standard.
- * ColourPrimaries indicates the chromaticity coordinates of the source colour primaries in terms of the CIE 1931 definition of x and y as specified by ISO 11664-1
+ * @note These enumerated values can be safely cast to and from integers when interoperating with the above standard.
+ * colorPrimaries indicates the chromaticity coordinates of the source color primaries in terms of the CIE 1931 definition of x and y as specified by ISO 11664-1
  */
 typedef enum LCEVC_ColorPrimaries
 {
@@ -149,7 +149,7 @@ typedef enum LCEVC_ColorPrimaries
     LCEVC_ColorPrimaries_BT470_BG      =  5,  /**< Rec. ITU-R BT.470-6 System B, G (historical), Rec. ITU-R BT.601-7 625, Rec. ITU-R BT.1358-0 625 (historical), Rec. ITU-R BT.1700-0 625 PAL and 625 SECAM */
     LCEVC_ColorPrimaries_BT601_NTSC    =  6,  /**< Rec. ITU-R BT.601-7 525, Rec. ITU-R BT.1358-1 525 or 625 (historical), Rec. ITU-R BT.1700-0 NTSC, SMPTE ST 170 (2004), functionally the same as the value 7 */
     LCEVC_ColorPrimaries_SMPTE240      =  7,  /**< SMPTE ST 240 (1999), functionally the same as the value 6 */
-    LCEVC_ColorPrimaries_GENERIC_FILM  =  8,  /**< Generic film (colour filters using Illuminant C) */
+    LCEVC_ColorPrimaries_GENERIC_FILM  =  8,  /**< Generic film (color filters using Illuminant C) */
     LCEVC_ColorPrimaries_BT2020        =  9,  /**< Rec. ITU-R BT.2020-2, Rec. ITU-R BT.2100-2 */
     LCEVC_ColorPrimaries_XYZ           = 10,  /**< SMPTE ST 428-1 (2019), (CIE 1931 XYZ as in ISO 11664-1) */
     LCEVC_ColorPrimaries_SMPTE431      = 11,  /**< SMPTE RP 431-2 (2011) */
@@ -171,13 +171,13 @@ typedef enum LCEVC_ColorPrimaries
 } LCEVC_ColorPrimaries;
 
 /*!
- * This enum represents the colour transfer characteristics with values as defined in Table 3 of ITU-T Rec. H.273 v2 (07/2021) and ISO/IEC TR 23091-4:2021 (twinned doc).
- * Note: these enumerated values can be safely cast to and from integers when interoperating with the above standard.
+ * This enum represents the color transfer characteristics with values as defined in Table 3 of ITU-T Rec. H.273 v2 (07/2021) and ISO/IEC TR 23091-4:2021 (twinned doc).
+ * @note These enumerated values can be safely cast to and from integers when interoperating with the above standard.
  */
 typedef enum LCEVC_TransferCharacteristics
 {
     LCEVC_TransferCharacteristics_Reserved_0     =  0,  /**< Reserved For future use by ITU-T | ISO/IEC */
-    LCEVC_TransferCharacteristics_BT709          =  1,  /**< Rec. ITU-R BT.709-6, Rec. ITU-R BT.1361-0 conventional colour gamut system (historical), functionally the same as the values 6, 14 and 15 */
+    LCEVC_TransferCharacteristics_BT709          =  1,  /**< Rec. ITU-R BT.709-6, Rec. ITU-R BT.1361-0 conventional color gamut system (historical), functionally the same as the values 6, 14 and 15 */
     LCEVC_TransferCharacteristics_Unspecified    =  2,  /**< Image characteristics are unknown or are determined by the application */
     LCEVC_TransferCharacteristics_Reserved_3     =  3,  /**< Reserved For future use by ITU-T | ISO/IEC */
     LCEVC_TransferCharacteristics_GAMMA22        =  4,  /**< Assumed display gamma 2.2: Rec. ITU-R BT.470-6 System M (historical), USNTSC 1953 USFCC Title 47 Code of Federal Regulations 73.682 (a) (20), Rec. ITU-R BT.1700-0 625 PAL and 625 SECAM */
@@ -188,7 +188,7 @@ typedef enum LCEVC_TransferCharacteristics
     LCEVC_TransferCharacteristics_LOG100         =  9,  /**< Logarithmic transfer characteristic (100:1 range) */
     LCEVC_TransferCharacteristics_LOG100_SQRT10  = 10,  /**< Logarithmic transfer characteristic (100 * Sqrt( 10 ) : 1 range) */
     LCEVC_TransferCharacteristics_IEC61966       = 11,  /**< IEC 61966-2-4 */
-    LCEVC_TransferCharacteristics_BT1361         = 12,  /**< Rec. ITU-R BT.1361-0 extended colour gamut system (historical) */
+    LCEVC_TransferCharacteristics_BT1361         = 12,  /**< Rec. ITU-R BT.1361-0 extended color gamut system (historical) */
     LCEVC_TransferCharacteristics_SRGB_SYCC      = 13,  /**< IEC 61966-2-1 sRGB (with MatrixCoefficients equal to 0), IEC 61966-2-1 sYCC (with MatrixCoefficients equal to 5) */
     LCEVC_TransferCharacteristics_BT2020_10BIT   = 14,  /**< Rec. ITU-R BT.2020-2 (10-bit system), functionally the same as the values 1, 6 and 15 */
     LCEVC_TransferCharacteristics_BT2020_12BIT   = 15,  /**< Rec. ITU-R BT.2020-2 (12-bit system), functionally the same as the values 1, 6 and 14 */
@@ -212,7 +212,7 @@ typedef enum LCEVC_MatrixCoefficients
     LCEVC_MatrixCoefficients_IDENTITY            = 0,    /**< Identity;
                                                          The identity matrix. Typically used for GBR (often referred to as RGB); however, may also be used for YZX (often referred to as XYZ); IEC 61966-2-1 sRGB, SMPTE ST 428-1 (2019), See equations 41 to 43 */
     LCEVC_MatrixCoefficients_BT709               = 1,    /**< KR = 0.2126; KB = 0.0722;
-                                                         Rec. ITU-R BT.709-6, Rec. ITU-R BT.1361-0 conventional colour gamut system and extended colour gamut system (historical), IEC 61966-2-4 xvYCC709, SMPTE RP 177 (1993) Annex B, See equations 38 to 40 */
+                                                         Rec. ITU-R BT.709-6, Rec. ITU-R BT.1361-0 conventional color gamut system and extended color gamut system (historical), IEC 61966-2-4 xvYCC709, SMPTE RP 177 (1993) Annex B, See equations 38 to 40 */
     LCEVC_MatrixCoefficients_Unspecified         = 2,    /**< Unspecified;
                                                          Image characteristics are unknown or are determined by the application */
     LCEVC_MatrixCoefficients_Reserved_3          = 3,    /**< Reserved;
@@ -305,7 +305,9 @@ typedef struct LCEVC_DecodeInformation
 /*!
  * The color formats that can be used in a picture.
  *
- * For a detailed description of the formats see: https://gstreamer.freedesktop.org/documentation/additional/design/mediatype-video-raw.html
+ * LCEVCdec color/picture formats align with formats used widely in other video processing libraries,
+ * see the [GStreamer docs](https://gstreamer.freedesktop.org/documentation/additional/design/mediatype-video-raw.html) for detailed explanations.
+ * Not all formats are available for base input or enhanced output by all pipelines.
  */
 typedef enum LCEVC_ColorFormat
 {

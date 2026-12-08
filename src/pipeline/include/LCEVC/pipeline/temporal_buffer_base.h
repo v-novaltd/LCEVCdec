@@ -15,11 +15,8 @@
 #ifndef VN_LCEVC_PIPELINE_TEMPORAL_BUFFER_BASE_H
 #define VN_LCEVC_PIPELINE_TEMPORAL_BUFFER_BASE_H
 
-// #include <LCEVC/common/class_utils.hpp>
-// #include <LCEVC/common/memory.h>
 #include <LCEVC/pipeline/picture.h>
 
-// #include <memory>
 #include <cstdint>
 
 namespace lcevc_dec::pipeline {

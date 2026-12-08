@@ -1,4 +1,4 @@
-/* Copyright (c) V-Nova International Limited 2024-2025. All rights reserved.
+/* Copyright (c) V-Nova International Limited 2024-2026. All rights reserved.
  * This software is licensed under the BSD-3-Clause-Clear License by V-Nova Limited.
  * No patent licenses are granted under this license. For enquiries about patent licenses,
  * please contact legal@v-nova.com.
@@ -69,8 +69,6 @@ private:
     bool hasData() const;
 
     // Internally buffer image and enhancement data, then provide them simultaneously.
-    // ManagedData m_imageData = {nullptr};
-    // ManagedData m_enhancementData = {nullptr};
     std::map<int64_t, std::vector<uint8_t>> m_imageDataList = {};
     std::map<int64_t, std::vector<uint8_t>> m_enhancementDataList = {};
 };

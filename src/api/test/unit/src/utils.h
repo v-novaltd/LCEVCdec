@@ -1,4 +1,4 @@
-/* Copyright (c) V-Nova International Limited 2023-2025. All rights reserved.
+/* Copyright (c) V-Nova International Limited 2023-2026. All rights reserved.
  * This software is licensed under the BSD-3-Clause-Clear License by V-Nova Limited.
  * No patent licenses are granted under this license. For enquiries about patent licenses,
  * please contact legal@v-nova.com.
@@ -45,8 +45,6 @@ using SmartBuffer = std::shared_ptr<std::vector<uint8_t>>;
 constexpr uint32_t kI420NumPlanes = 3; // i.e. Y, U, and V
 constexpr uint32_t kNV12NumPlanes = 2; // i.e. Y and interleaved UV
 
-// static const uint32_t kMaxNumPlanes = lcevc_dec::pipeline::LdpPictureLayout::kMaxNumPlanes;
-
 static const std::vector<int32_t> kAllEvents = {
     LCEVC_Log,
     LCEVC_Exit,
@@ -66,8 +64,6 @@ EnhancementWithData getEnhancement(int64_t pts, const std::vector<uint8_t> kVali
 // Helpers for threading:
 
 static inline bool equal(std::atomic<uint32_t>& lhs, uint32_t rhs) { return lhs == rhs; }
-static inline bool greaterThan(std::atomic<uint32_t>& lhs, uint32_t rhs) { return lhs > rhs; }
-
 // These are essentially an implementation of the atomic "wait" function (with a timeout), but
 // std::atomic::wait is only available in C++20.
 template <typename Fn, typename... Args>

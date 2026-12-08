@@ -39,9 +39,9 @@ layout(std430, set = 0, binding = 3) buffer restrict readonly TemporalBuffer {
 // clang-format on
 
 // Push constants are shared by every image-output shader. The generic RGBA
-// variants reuse the slots `shift` and `sharpenStrength` (used by planar buffer conversion)
+// variants reuse the slots `bitDepth` and `sharpenStrength` (used by planar buffer conversion)
 // as chromaWidthShift / chromaHeightShift. Fixed 4:2:0 image shaders do not read
-// those fields. `nv21Swap` is retained for host-struct
+// those fields. `nv21Swap` and the fused buffer-output fields are retained for host-struct
 // layout parity; NV21 image output is selected by swapping source chroma planes.
 // clang-format off
 layout(push_constant) uniform consts {
@@ -62,7 +62,20 @@ layout(push_constant) uniform consts {
     int containerOffsetTemporalU;
     int containerStrideTemporalV;
     int containerOffsetTemporalV;
-};
+    int containerStrideFusedU;  // unused by image shaders; present for struct layout parity
+    int containerOffsetFusedU;  // unused by image shaders; present for struct layout parity
+    int containerStrideUVOut;   // unused by image shaders; present for struct layout parity
+    int containerOffsetUVOut;   // unused by image shaders; present for struct layout parity
+    // Y'CbCr to R'G'B' for RGB output, set up for the picture's range, matrix and bit depth.
+    float lumaOffset;
+    float lumaScale;
+    float chromaOffset;
+    float chromaScale;
+    float crToR;
+    float cbToG;
+    float crToG;
+    float cbToB;
+} pc;
 // clang-format on
 
 // Read two adjacent signed internal samples from the source SSBO, folding in
@@ -85,37 +98,20 @@ int loadInternalValue(int px, int py, int stride, int offset, int tStride, int t
     return ((px & 1) == 0) ? vals.x : vals.y;
 }
 
-// Convert one internal 16-bit signed sample to a UNORM float in [0,1].
-//
-// `shift`  - downshift to land in the target unsigned range
-//            (7 for 8-bit, 5 for 10-bit, 3 for 12-bit, 1 for 14-bit).
-// `maxVal` - largest representable unsigned value in the target range
-//            (255, 1023, 4095, 16383).
-float internalToUnorm(int internalVal, int shift, int maxVal)
+// Convert one internal sample to a UNORM float in [0,1].
+float internalToUnorm(int internalVal)
 {
-    const int halfv = (1 << shift) / 2;
-    const int v = clamp(((internalVal + 0x4000 + halfv) >> shift), 0, maxVal);
-    return float(v) / float(maxVal);
+    return float(toOutputValue(internalVal)) / float(outputMax);
 }
 
-// Load one U/V pair for the RGBA image shaders. The returned components are
-// centred around zero for YUV-to-RGB conversion.
-vec2 loadChroma(int px, int py, int shift, int maxVal)
+// Load one U/V pair as sample values in the target range.
+vec2 loadChroma(int px, int py)
 {
-    const float u = internalToUnorm(loadInternalValue(px, py, containerStrideU, containerOffsetU,
-                                                      containerStrideTemporalU, containerOffsetTemporalU),
-                                    shift, maxVal);
-    const float v = internalToUnorm(loadInternalValue(px, py, containerStrideV, containerOffsetV,
-                                                      containerStrideTemporalV, containerOffsetTemporalV),
-                                    shift, maxVal);
-    return vec2(u, v) - vec2(0.5);
+    const int u = loadInternalValue(px, py, pc.containerStrideU, pc.containerOffsetU,
+                                    pc.containerStrideTemporalU, pc.containerOffsetTemporalU);
+    const int v = loadInternalValue(px, py, pc.containerStrideV, pc.containerOffsetV,
+                                    pc.containerStrideTemporalV, pc.containerOffsetTemporalV);
+    return vec2(toOutputValue(u), toOutputValue(v));
 }
 
-// BT.601 limited-range YUV -> RGB.  uf/vf must already have 0.5 subtracted.
-vec3 yuvToRgb601(float yf, float uf, float vf)
-{
-    return clamp(vec3(yf + 1.403 * vf,              //
-                      yf - 0.344 * uf - 0.714 * vf, //
-                      yf + 1.770 * uf),
-                 vec3(0.0), vec3(1.0));
-}
+#include "convert_out_rgb_common.glsl"

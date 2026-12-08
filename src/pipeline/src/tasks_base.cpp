@@ -601,7 +601,7 @@ static void* taskAddTemporal(LdcTask* task, const LdcTaskPart* /*part*/)
 
     VNDiagInfo(diagInfo, task->name, frame->timestamp, LOQ0, data.planeIndex);
 
-    if (temporalBufferEmpty) {
+    if (!frame->shouldAddTemporal(!temporalBufferEmpty)) {
         if (!ldppPlaneConvert(pipeline->taskPool(), task, data.planeIndex,
                               frame->getIntermediateLayout(LOQ0), &frame->outputPicture->layout,
                               &srcPlane, &dstPlane, VNDiagInfoPtr(diagInfo))) {

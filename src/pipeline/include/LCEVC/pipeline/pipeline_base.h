@@ -31,8 +31,6 @@
 #include <LCEVC/pipeline/temporal_buffer_base.h>
 #include <LCEVC/pixel_processing/dither.h>
 
-// #include <atomic>
-
 namespace lcevc_dec::pipeline {
 
 class BufferBase;
@@ -167,6 +165,9 @@ public:
     VNNoCopyNoMove(PipelineBase);
 
 protected:
+    // Called after all frame tasks have finished during a full flush.
+    virtual void resetTemporalBuffers();
+
     uint32_t findAllocatedPicture(const PictureBase* frame) const;
 
     // Find the Frame associated with a timestamp, or NULL if none.
@@ -256,6 +257,9 @@ private:
 
     // Predict per-plane temporal contents for direct upscale eligibility.
     bool m_temporalPlaneEmpty[RCMaxPlanes]{};
+
+    // Shared CPU/Vulkan history validity, updated in presentation order before tasks start.
+    bool m_temporalBufferValid{false};
 
     // Pending base pictures
     lcevc_dec::common::Vector<BasePicture> m_basePicturePending;

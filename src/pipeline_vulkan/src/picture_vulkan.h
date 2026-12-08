@@ -25,6 +25,13 @@ struct AHardwareBuffer;
 
 namespace lcevc_dec::pipeline_vulkan {
 
+enum class TemporalBufferState
+{
+    NeedsClear,
+    Empty,
+    ContainsResiduals,
+};
+
 #if VN_OS(ANDROID)
 class BufferVulkanAhb;
 #endif
@@ -41,9 +48,8 @@ public:
 
     void getPlaneDescInternal(uint32_t plane, LdpPicturePlaneDesc& desc) const override;
 
-    // For the shared temporal picture: cleared/new storage is empty until commands are applied.
-    // One flag covers all enhanced planes because convert-out uses a single addTemporal switch.
-    bool temporalBufferEmpty = false;
+    // Replacement storage needs a clear. Changes recorded on the GPU take effect here on submission.
+    TemporalBufferState temporalBufferState = TemporalBufferState::ContainsResiduals;
 
 #if VN_OS(ANDROID)
     // Wrap an externally-supplied AHardwareBuffer and attach it as this

@@ -48,169 +48,169 @@ void main()
 
     // Guard against out-of-bounds invocations.
     // Each invocation processes rows 2*y and 2*y+1.
-    if (x * 2 >= srcWidth) {
+    if (x * 2 >= pc.srcWidth) {
         return;
     }
-    if (y * 2 >= srcHeight) {
+    if (y * 2 >= pc.srcHeight) {
         return;
     }
 
     // When srcHeight is odd, the last invocation only has one row.
     // Use row 2*y for both row1 and row2 to avoid out-of-bounds reads.
-    const bool hasSecondRow = (2 * y + 1 < srcHeight);
+    const bool hasSecondRow = (2 * y + 1 < pc.srcHeight);
     const uint row1Y = 2 * y;
     const uint row2Y = hasSecondRow ? (2 * y + 1) : row1Y;
 
     // Last valid uint32 column indices based on pixel width (not stride which includes padding).
     // Each uint32 holds 2 int16 pixels. srcWidth is in pixels.
-    const uint lastSrcCol = uint((srcWidth - 1) / 2); // last uint32 column in source
-    const uint lastDstCol = uint(srcWidth - 1);       // last uint32 column in output (2x width)
+    const uint lastSrcCol = uint((pc.srcWidth - 1) / 2); // last uint32 column in source
+    const uint lastDstCol = uint(pc.srcWidth - 1);       // last uint32 column in output (2x width)
 
     ivec4 adjust = ivec4(0, 0, 0, 0); // PA adjustments for a 2x2 set of output pixels
     if (x == 0) {                     // first four pixels performed for two rows
         // 1st row
         const ivec2 leftRow1 =
-            unpack16bitInternals(src.samples[containerOffsetIn + row1Y * containerStrideIn]);
+            unpack16bitInternals(src.samples[pc.containerOffsetIn + row1Y * pc.containerStrideIn]);
         const ivec2 rightRow1 =
-            unpack16bitInternals(src.samples[containerOffsetIn + 1 + row1Y * containerStrideIn]);
+            unpack16bitInternals(src.samples[pc.containerOffsetIn + 1 + row1Y * pc.containerStrideIn]);
         const ivec4 row1 = ivec4(leftRow1, rightRow1);
 
         ivec4 dstRow1;
-        dstRow1.x = clamp_s15(ds + kernel[3] * row1.x + kernel[2] * row1.x + kernel[1] * row1.x +
-                              kernel[0] * row1.y);
-        dstRow1.y = clamp_s15(ds + kernel[0] * row1.x + kernel[1] * row1.x + kernel[2] * row1.y +
-                              kernel[3] * row1.z);
-        dstRow1.z = clamp_s15(ds + kernel[3] * row1.x + kernel[2] * row1.x + kernel[1] * row1.y +
-                              kernel[0] * row1.z);
-        dstRow1.w = clamp_s15(ds + kernel[0] * row1.x + kernel[1] * row1.y + kernel[2] * row1.z +
-                              kernel[3] * row1.w);
+        dstRow1.x = clamp_s15(ds + pc.kernel[3] * row1.x + pc.kernel[2] * row1.x +
+                              pc.kernel[1] * row1.x + pc.kernel[0] * row1.y);
+        dstRow1.y = clamp_s15(ds + pc.kernel[0] * row1.x + pc.kernel[1] * row1.x +
+                              pc.kernel[2] * row1.y + pc.kernel[3] * row1.z);
+        dstRow1.z = clamp_s15(ds + pc.kernel[3] * row1.x + pc.kernel[2] * row1.x +
+                              pc.kernel[1] * row1.y + pc.kernel[0] * row1.z);
+        dstRow1.w = clamp_s15(ds + pc.kernel[0] * row1.x + pc.kernel[1] * row1.y +
+                              pc.kernel[2] * row1.z + pc.kernel[3] * row1.w);
 
         // 2nd row
         const ivec2 leftRow2 =
-            unpack16bitInternals(src.samples[containerOffsetIn + row2Y * containerStrideIn]);
+            unpack16bitInternals(src.samples[pc.containerOffsetIn + row2Y * pc.containerStrideIn]);
         const ivec2 rightRow2 =
-            unpack16bitInternals(src.samples[containerOffsetIn + 1 + row2Y * containerStrideIn]);
+            unpack16bitInternals(src.samples[pc.containerOffsetIn + 1 + row2Y * pc.containerStrideIn]);
         const ivec4 row2 = ivec4(leftRow2, rightRow2);
 
         ivec4 dstRow2;
-        dstRow2.x = clamp_s15(ds + kernel[3] * row2.x + kernel[2] * row2.x + kernel[1] * row2.x +
-                              kernel[0] * row2.y);
-        dstRow2.y = clamp_s15(ds + kernel[0] * row2.x + kernel[1] * row2.x + kernel[2] * row2.y +
-                              kernel[3] * row2.z);
-        dstRow2.z = clamp_s15(ds + kernel[3] * row2.x + kernel[2] * row2.x + kernel[1] * row2.y +
-                              kernel[0] * row2.z);
-        dstRow2.w = clamp_s15(ds + kernel[0] * row2.x + kernel[1] * row2.y + kernel[2] * row2.z +
-                              kernel[3] * row2.w);
+        dstRow2.x = clamp_s15(ds + pc.kernel[3] * row2.x + pc.kernel[2] * row2.x +
+                              pc.kernel[1] * row2.x + pc.kernel[0] * row2.y);
+        dstRow2.y = clamp_s15(ds + pc.kernel[0] * row2.x + pc.kernel[1] * row2.x +
+                              pc.kernel[2] * row2.y + pc.kernel[3] * row2.z);
+        dstRow2.z = clamp_s15(ds + pc.kernel[3] * row2.x + pc.kernel[2] * row2.x +
+                              pc.kernel[1] * row2.y + pc.kernel[0] * row2.z);
+        dstRow2.w = clamp_s15(ds + pc.kernel[0] * row2.x + pc.kernel[1] * row2.y +
+                              pc.kernel[2] * row2.z + pc.kernel[3] * row2.w);
 
         // PA
         if (pa == 1) {
-            const ivec2 basePels1 =
-                unpack16bitInternals(base.samples[containerOffsetBase + row1Y * containerStrideBase]);
+            const ivec2 basePels1 = unpack16bitInternals(
+                base.samples[pc.containerOffsetBase + row1Y * pc.containerStrideBase]);
             adjust.x = basePels1.x - ((dstRow1.x + dstRow1.y + 1) >> 1);
             adjust.y = basePels1.y - ((dstRow1.z + dstRow1.w + 1) >> 1);
 
-            const ivec2 basePels2 =
-                unpack16bitInternals(base.samples[containerOffsetBase + row2Y * containerStrideBase]);
+            const ivec2 basePels2 = unpack16bitInternals(
+                base.samples[pc.containerOffsetBase + row2Y * pc.containerStrideBase]);
             adjust.z = basePels2.x - ((dstRow2.x + dstRow2.y + 1) >> 1);
             adjust.w = basePels2.y - ((dstRow2.z + dstRow2.w + 1) >> 1);
         }
         if (pa == 2) {
             const ivec2 basePels =
-                unpack16bitInternals(base.samples[containerOffsetBase + y * containerStrideBase]);
+                unpack16bitInternals(base.samples[pc.containerOffsetBase + y * pc.containerStrideBase]);
             adjust.x = basePels.x - ((dstRow1.x + dstRow1.y + dstRow2.x + dstRow2.y + 2) >> 2);
             adjust.y = basePels.y - ((dstRow1.z + dstRow1.w + dstRow2.z + dstRow2.w + 2) >> 2);
             adjust.z = adjust.x;
             adjust.w = adjust.y;
         }
 
-        dst.samples[containerOffsetOut + row1Y * containerStrideOut] =
+        dst.samples[pc.containerOffsetOut + row1Y * pc.containerStrideOut] =
             pack16bitInternals(saturateS16(dstRow1.xy + adjust.x));
-        dst.samples[containerOffsetOut + 1 + row1Y * containerStrideOut] =
+        dst.samples[pc.containerOffsetOut + 1 + row1Y * pc.containerStrideOut] =
             pack16bitInternals(saturateS16(dstRow1.zw + adjust.y));
         if (hasSecondRow) {
-            dst.samples[containerOffsetOut + row2Y * containerStrideOut] =
+            dst.samples[pc.containerOffsetOut + row2Y * pc.containerStrideOut] =
                 pack16bitInternals(saturateS16(dstRow2.xy + adjust.z));
-            dst.samples[containerOffsetOut + 1 + row2Y * containerStrideOut] =
+            dst.samples[pc.containerOffsetOut + 1 + row2Y * pc.containerStrideOut] =
                 pack16bitInternals(saturateS16(dstRow2.zw + adjust.w));
         }
     } else if (x == lastSrcCol) { // last four pixels performed for two rows
         // 1st row
-        const bool srcWidthEven = (srcWidth & 1) == 0;
+        const bool srcWidthEven = (pc.srcWidth & 1) == 0;
         ivec4 row1;
         if (srcWidthEven) {
             const ivec2 leftRow1 = unpack16bitInternals(
-                src.samples[containerOffsetIn + lastSrcCol - 1 + row1Y * containerStrideIn]);
+                src.samples[pc.containerOffsetIn + lastSrcCol - 1 + row1Y * pc.containerStrideIn]);
             const ivec2 rightRow1 = unpack16bitInternals(
-                src.samples[containerOffsetIn + lastSrcCol + row1Y * containerStrideIn]);
+                src.samples[pc.containerOffsetIn + lastSrcCol + row1Y * pc.containerStrideIn]);
             row1 = ivec4(leftRow1, rightRow1);
         } else {
             const ivec2 leftRow1 = unpack16bitInternals(
-                src.samples[containerOffsetIn + lastSrcCol - 2 + row1Y * containerStrideIn]);
+                src.samples[pc.containerOffsetIn + lastSrcCol - 2 + row1Y * pc.containerStrideIn]);
             const ivec2 middleRow1 = unpack16bitInternals(
-                src.samples[containerOffsetIn + lastSrcCol - 1 + row1Y * containerStrideIn]);
+                src.samples[pc.containerOffsetIn + lastSrcCol - 1 + row1Y * pc.containerStrideIn]);
             const ivec2 rightRow1 = unpack16bitInternals(
-                src.samples[containerOffsetIn + lastSrcCol + row1Y * containerStrideIn]);
+                src.samples[pc.containerOffsetIn + lastSrcCol + row1Y * pc.containerStrideIn]);
             row1 = ivec4(leftRow1.y, middleRow1.x, middleRow1.y, rightRow1.x);
         }
 
         ivec4 dstRow1;
-        dstRow1.x = clamp_s15(ds + kernel[3] * row1.x + kernel[2] * row1.y + kernel[1] * row1.z +
-                              kernel[0] * row1.w);
-        dstRow1.y = clamp_s15(ds + kernel[0] * row1.y + kernel[1] * row1.z + kernel[2] * row1.w +
-                              kernel[3] * row1.w);
-        dstRow1.z = clamp_s15(ds + kernel[3] * row1.y + kernel[2] * row1.z + kernel[1] * row1.w +
-                              kernel[0] * row1.w);
-        dstRow1.w = clamp_s15(ds + kernel[0] * row1.z + kernel[1] * row1.w + kernel[2] * row1.w +
-                              kernel[3] * row1.w);
+        dstRow1.x = clamp_s15(ds + pc.kernel[3] * row1.x + pc.kernel[2] * row1.y +
+                              pc.kernel[1] * row1.z + pc.kernel[0] * row1.w);
+        dstRow1.y = clamp_s15(ds + pc.kernel[0] * row1.y + pc.kernel[1] * row1.z +
+                              pc.kernel[2] * row1.w + pc.kernel[3] * row1.w);
+        dstRow1.z = clamp_s15(ds + pc.kernel[3] * row1.y + pc.kernel[2] * row1.z +
+                              pc.kernel[1] * row1.w + pc.kernel[0] * row1.w);
+        dstRow1.w = clamp_s15(ds + pc.kernel[0] * row1.z + pc.kernel[1] * row1.w +
+                              pc.kernel[2] * row1.w + pc.kernel[3] * row1.w);
 
         // 2nd row
         ivec4 row2;
         if (srcWidthEven) {
             const ivec2 leftRow2 = unpack16bitInternals(
-                src.samples[containerOffsetIn + lastSrcCol - 1 + row2Y * containerStrideIn]);
+                src.samples[pc.containerOffsetIn + lastSrcCol - 1 + row2Y * pc.containerStrideIn]);
             const ivec2 rightRow2 = unpack16bitInternals(
-                src.samples[containerOffsetIn + lastSrcCol + row2Y * containerStrideIn]);
+                src.samples[pc.containerOffsetIn + lastSrcCol + row2Y * pc.containerStrideIn]);
             row2 = ivec4(leftRow2, rightRow2);
         } else {
             const ivec2 leftRow2 = unpack16bitInternals(
-                src.samples[containerOffsetIn + lastSrcCol - 2 + row2Y * containerStrideIn]);
+                src.samples[pc.containerOffsetIn + lastSrcCol - 2 + row2Y * pc.containerStrideIn]);
             const ivec2 middleRow2 = unpack16bitInternals(
-                src.samples[containerOffsetIn + lastSrcCol - 1 + row2Y * containerStrideIn]);
+                src.samples[pc.containerOffsetIn + lastSrcCol - 1 + row2Y * pc.containerStrideIn]);
             const ivec2 rightRow2 = unpack16bitInternals(
-                src.samples[containerOffsetIn + lastSrcCol + row2Y * containerStrideIn]);
+                src.samples[pc.containerOffsetIn + lastSrcCol + row2Y * pc.containerStrideIn]);
             row2 = ivec4(leftRow2.y, middleRow2.x, middleRow2.y, rightRow2.x);
         }
 
         ivec4 dstRow2;
-        dstRow2.x = clamp_s15(ds + kernel[3] * row2.x + kernel[2] * row2.y + kernel[1] * row2.z +
-                              kernel[0] * row2.w);
-        dstRow2.y = clamp_s15(ds + kernel[0] * row2.y + kernel[1] * row2.z + kernel[2] * row2.w +
-                              kernel[3] * row2.w);
-        dstRow2.z = clamp_s15(ds + kernel[3] * row2.y + kernel[2] * row2.z + kernel[1] * row2.w +
-                              kernel[0] * row2.w);
-        dstRow2.w = clamp_s15(ds + kernel[0] * row2.z + kernel[1] * row2.w + kernel[2] * row2.w +
-                              kernel[3] * row2.w);
+        dstRow2.x = clamp_s15(ds + pc.kernel[3] * row2.x + pc.kernel[2] * row2.y +
+                              pc.kernel[1] * row2.z + pc.kernel[0] * row2.w);
+        dstRow2.y = clamp_s15(ds + pc.kernel[0] * row2.y + pc.kernel[1] * row2.z +
+                              pc.kernel[2] * row2.w + pc.kernel[3] * row2.w);
+        dstRow2.z = clamp_s15(ds + pc.kernel[3] * row2.y + pc.kernel[2] * row2.z +
+                              pc.kernel[1] * row2.w + pc.kernel[0] * row2.w);
+        dstRow2.w = clamp_s15(ds + pc.kernel[0] * row2.z + pc.kernel[1] * row2.w +
+                              pc.kernel[2] * row2.w + pc.kernel[3] * row2.w);
 
         // PA
         if (pa == 1) {
             ivec2 basePels1, basePels2;
             if (srcWidthEven) { // baseWidth == srcWidth
                 basePels1 = unpack16bitInternals(
-                    base.samples[containerOffsetBase + x + row1Y * containerStrideBase]);
+                    base.samples[pc.containerOffsetBase + x + row1Y * pc.containerStrideBase]);
 
                 basePels2 = unpack16bitInternals(
-                    base.samples[containerOffsetBase + x + row2Y * containerStrideBase]);
+                    base.samples[pc.containerOffsetBase + x + row2Y * pc.containerStrideBase]);
             } else {
                 const ivec2 basePels1Left = unpack16bitInternals(
-                    base.samples[containerOffsetBase + x - 1 + row1Y * containerStrideBase]);
+                    base.samples[pc.containerOffsetBase + x - 1 + row1Y * pc.containerStrideBase]);
                 const ivec2 basePels1Right = unpack16bitInternals(
-                    base.samples[containerOffsetBase + x + row1Y * containerStrideBase]);
+                    base.samples[pc.containerOffsetBase + x + row1Y * pc.containerStrideBase]);
                 basePels1 = ivec2(basePels1Left.y, basePels1Right.x);
 
                 const ivec2 basePels2Left = unpack16bitInternals(
-                    base.samples[containerOffsetBase + x - 1 + row2Y * containerStrideBase]);
+                    base.samples[pc.containerOffsetBase + x - 1 + row2Y * pc.containerStrideBase]);
                 const ivec2 basePels2Right = unpack16bitInternals(
-                    base.samples[containerOffsetBase + x + row2Y * containerStrideBase]);
+                    base.samples[pc.containerOffsetBase + x + row2Y * pc.containerStrideBase]);
                 basePels2 = ivec2(basePels2Left.y, basePels2Right.x);
             }
             adjust.x = basePels1.x - ((dstRow1.x + dstRow1.y + 1) >> 1);
@@ -222,13 +222,13 @@ void main()
         if (pa == 2) {
             ivec2 basePels;
             if (srcWidthEven) { // baseWidth == srcWidth
-                basePels =
-                    unpack16bitInternals(base.samples[containerOffsetBase + x + y * containerStrideBase]);
+                basePels = unpack16bitInternals(
+                    base.samples[pc.containerOffsetBase + x + y * pc.containerStrideBase]);
             } else {
                 const ivec2 basePelsLeft = unpack16bitInternals(
-                    base.samples[containerOffsetBase + x - 1 + y * containerStrideBase]);
-                const ivec2 basePelsRight =
-                    unpack16bitInternals(base.samples[containerOffsetBase + x + y * containerStrideBase]);
+                    base.samples[pc.containerOffsetBase + x - 1 + y * pc.containerStrideBase]);
+                const ivec2 basePelsRight = unpack16bitInternals(
+                    base.samples[pc.containerOffsetBase + x + y * pc.containerStrideBase]);
                 basePels = ivec2(basePelsLeft.y, basePelsRight.x);
             }
             adjust.x = basePels.x - ((dstRow1.x + dstRow1.y + dstRow2.x + dstRow2.y + 2) >> 2);
@@ -237,85 +237,85 @@ void main()
             adjust.w = adjust.y;
         }
 
-        dst.samples[containerOffsetOut + lastDstCol - 1 + row1Y * containerStrideOut] =
+        dst.samples[pc.containerOffsetOut + lastDstCol - 1 + row1Y * pc.containerStrideOut] =
             pack16bitInternals(saturateS16(dstRow1.xy + adjust.x));
-        dst.samples[containerOffsetOut + lastDstCol + row1Y * containerStrideOut] =
+        dst.samples[pc.containerOffsetOut + lastDstCol + row1Y * pc.containerStrideOut] =
             pack16bitInternals(saturateS16(dstRow1.zw + adjust.y));
         if (hasSecondRow) {
-            dst.samples[containerOffsetOut + lastDstCol - 1 + row2Y * containerStrideOut] =
+            dst.samples[pc.containerOffsetOut + lastDstCol - 1 + row2Y * pc.containerStrideOut] =
                 pack16bitInternals(saturateS16(dstRow2.xy + adjust.z));
-            dst.samples[containerOffsetOut + lastDstCol + row2Y * containerStrideOut] =
+            dst.samples[pc.containerOffsetOut + lastDstCol + row2Y * pc.containerStrideOut] =
                 pack16bitInternals(saturateS16(dstRow2.zw + adjust.w));
         }
     } else if (x < lastSrcCol) { // middle pixels in fours performed for two rows.
         // 1st row
-        const ivec2 firstRow1 =
-            unpack16bitInternals(src.samples[containerOffsetIn + x - 1 + row1Y * containerStrideIn]);
+        const ivec2 firstRow1 = unpack16bitInternals(
+            src.samples[pc.containerOffsetIn + x - 1 + row1Y * pc.containerStrideIn]);
         const ivec2 secondRow1 =
-            unpack16bitInternals(src.samples[containerOffsetIn + x + row1Y * containerStrideIn]);
-        const ivec2 thirdRow1 =
-            unpack16bitInternals(src.samples[containerOffsetIn + x + 1 + row1Y * containerStrideIn]);
+            unpack16bitInternals(src.samples[pc.containerOffsetIn + x + row1Y * pc.containerStrideIn]);
+        const ivec2 thirdRow1 = unpack16bitInternals(
+            src.samples[pc.containerOffsetIn + x + 1 + row1Y * pc.containerStrideIn]);
 
         ivec4 dstRow1;
-        dstRow1.x = clamp_s15(ds + kernel[3] * firstRow1.x + kernel[2] * firstRow1.y +
-                              kernel[1] * secondRow1.x + kernel[0] * secondRow1.y);
-        dstRow1.y = clamp_s15(ds + kernel[0] * firstRow1.y + kernel[1] * secondRow1.x +
-                              kernel[2] * secondRow1.y + kernel[3] * thirdRow1.x);
-        dstRow1.z = clamp_s15(ds + kernel[3] * firstRow1.y + kernel[2] * secondRow1.x +
-                              kernel[1] * secondRow1.y + kernel[0] * thirdRow1.x);
-        dstRow1.w = clamp_s15(ds + kernel[0] * secondRow1.x + kernel[1] * secondRow1.y +
-                              kernel[2] * thirdRow1.x + kernel[3] * thirdRow1.y);
+        dstRow1.x = clamp_s15(ds + pc.kernel[3] * firstRow1.x + pc.kernel[2] * firstRow1.y +
+                              pc.kernel[1] * secondRow1.x + pc.kernel[0] * secondRow1.y);
+        dstRow1.y = clamp_s15(ds + pc.kernel[0] * firstRow1.y + pc.kernel[1] * secondRow1.x +
+                              pc.kernel[2] * secondRow1.y + pc.kernel[3] * thirdRow1.x);
+        dstRow1.z = clamp_s15(ds + pc.kernel[3] * firstRow1.y + pc.kernel[2] * secondRow1.x +
+                              pc.kernel[1] * secondRow1.y + pc.kernel[0] * thirdRow1.x);
+        dstRow1.w = clamp_s15(ds + pc.kernel[0] * secondRow1.x + pc.kernel[1] * secondRow1.y +
+                              pc.kernel[2] * thirdRow1.x + pc.kernel[3] * thirdRow1.y);
 
         // 2nd row
-        const ivec2 firstRow2 =
-            unpack16bitInternals(src.samples[containerOffsetIn + x - 1 + row2Y * containerStrideIn]);
+        const ivec2 firstRow2 = unpack16bitInternals(
+            src.samples[pc.containerOffsetIn + x - 1 + row2Y * pc.containerStrideIn]);
         const ivec2 secondRow2 =
-            unpack16bitInternals(src.samples[containerOffsetIn + x + row2Y * containerStrideIn]);
-        const ivec2 thirdRow2 =
-            unpack16bitInternals(src.samples[containerOffsetIn + x + 1 + row2Y * containerStrideIn]);
+            unpack16bitInternals(src.samples[pc.containerOffsetIn + x + row2Y * pc.containerStrideIn]);
+        const ivec2 thirdRow2 = unpack16bitInternals(
+            src.samples[pc.containerOffsetIn + x + 1 + row2Y * pc.containerStrideIn]);
 
         ivec4 dstRow2;
-        dstRow2.x = clamp_s15(ds + kernel[3] * firstRow2.x + kernel[2] * firstRow2.y +
-                              kernel[1] * secondRow2.x + kernel[0] * secondRow2.y);
-        dstRow2.y = clamp_s15(ds + kernel[0] * firstRow2.y + kernel[1] * secondRow2.x +
-                              kernel[2] * secondRow2.y + kernel[3] * thirdRow2.x);
-        dstRow2.z = clamp_s15(ds + kernel[3] * firstRow2.y + kernel[2] * secondRow2.x +
-                              kernel[1] * secondRow2.y + kernel[0] * thirdRow2.x);
-        dstRow2.w = clamp_s15(ds + kernel[0] * secondRow2.x + kernel[1] * secondRow2.y +
-                              kernel[2] * thirdRow2.x + kernel[3] * thirdRow2.y);
+        dstRow2.x = clamp_s15(ds + pc.kernel[3] * firstRow2.x + pc.kernel[2] * firstRow2.y +
+                              pc.kernel[1] * secondRow2.x + pc.kernel[0] * secondRow2.y);
+        dstRow2.y = clamp_s15(ds + pc.kernel[0] * firstRow2.y + pc.kernel[1] * secondRow2.x +
+                              pc.kernel[2] * secondRow2.y + pc.kernel[3] * thirdRow2.x);
+        dstRow2.z = clamp_s15(ds + pc.kernel[3] * firstRow2.y + pc.kernel[2] * secondRow2.x +
+                              pc.kernel[1] * secondRow2.y + pc.kernel[0] * thirdRow2.x);
+        dstRow2.w = clamp_s15(ds + pc.kernel[0] * secondRow2.x + pc.kernel[1] * secondRow2.y +
+                              pc.kernel[2] * thirdRow2.x + pc.kernel[3] * thirdRow2.y);
 
         // PA
         if (pa == 1) {
-            const ivec2 basePels1 =
-                unpack16bitInternals(base.samples[containerOffsetBase + x + row1Y * containerStrideBase]);
+            const ivec2 basePels1 = unpack16bitInternals(
+                base.samples[pc.containerOffsetBase + x + row1Y * pc.containerStrideBase]);
             adjust.x = basePels1.x - ((dstRow1.x + dstRow1.y + 1) >> 1);
             adjust.y = basePels1.y - ((dstRow1.z + dstRow1.w + 1) >> 1);
 
-            const ivec2 basePels2 =
-                unpack16bitInternals(base.samples[containerOffsetBase + x + row2Y * containerStrideBase]);
+            const ivec2 basePels2 = unpack16bitInternals(
+                base.samples[pc.containerOffsetBase + x + row2Y * pc.containerStrideBase]);
             adjust.z = basePels2.x - ((dstRow2.x + dstRow2.y + 1) >> 1);
             adjust.w = basePels2.y - ((dstRow2.z + dstRow2.w + 1) >> 1);
         }
         if (pa == 2) {
-            const ivec2 basePels =
-                unpack16bitInternals(base.samples[containerOffsetBase + x + y * containerStrideBase]);
+            const ivec2 basePels = unpack16bitInternals(
+                base.samples[pc.containerOffsetBase + x + y * pc.containerStrideBase]);
             adjust.x = basePels.x - ((dstRow1.x + dstRow1.y + dstRow2.x + dstRow2.y + 2) >> 2);
             adjust.y = basePels.y - ((dstRow1.z + dstRow1.w + dstRow2.z + dstRow2.w + 2) >> 2);
             adjust.z = adjust.x;
             adjust.w = adjust.y;
         }
 
-        dst.samples[containerOffsetOut + 2 * x + containerStrideOut * row1Y] =
+        dst.samples[pc.containerOffsetOut + 2 * x + pc.containerStrideOut * row1Y] =
             pack16bitInternals(saturateS16(dstRow1.xy + adjust.x));
         if (hasSecondRow) {
-            dst.samples[containerOffsetOut + 2 * x + containerStrideOut * row2Y] =
+            dst.samples[pc.containerOffsetOut + 2 * x + pc.containerStrideOut * row2Y] =
                 pack16bitInternals(saturateS16(dstRow2.xy + adjust.z));
         }
-        if (2 * x + 3 < srcWidth) {
-            dst.samples[containerOffsetOut + 2 * x + 1 + containerStrideOut * row1Y] =
+        if (2 * x + 3 < pc.srcWidth) {
+            dst.samples[pc.containerOffsetOut + 2 * x + 1 + pc.containerStrideOut * row1Y] =
                 pack16bitInternals(saturateS16(dstRow1.zw + adjust.y));
             if (hasSecondRow) {
-                dst.samples[containerOffsetOut + 2 * x + 1 + containerStrideOut * row2Y] =
+                dst.samples[pc.containerOffsetOut + 2 * x + 1 + pc.containerStrideOut * row2Y] =
                     pack16bitInternals(saturateS16(dstRow2.zw + adjust.w));
             }
         }

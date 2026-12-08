@@ -22,7 +22,9 @@
 #include <LCEVC/common/memory.h>
 #include <LCEVC/common/task_pool.h>
 #include <LCEVC/enhancement/bitstream_types.h>
+#include <LCEVC/enhancement/config_types.h>
 #include <LCEVC/enhancement/decode.h>
+#include <LCEVC/enhancement/hdr_types.h>
 #include <LCEVC/pipeline/buffer_base.h>
 #include <LCEVC/pipeline/picture.h>
 #include <LCEVC/pipeline/tasks_base.h>
@@ -223,6 +225,86 @@ namespace {
         return dstPicture;
     }
 
+    // Fills in the colour description of the output picture. `desc` starts with the base picture's,
+    // carried through the intermediate pictures; the LCEVC VUI overrides it where signalled, and
+    // the caller's description of the output picture overrides both.
+    void resolveOutputColor(const LdeGlobalConfig* globalConfig, const PictureVulkan& output,
+                            LdpPictureDesc& desc)
+    {
+        if (globalConfig && (globalConfig->vuiInfo.flags & VUIVideoSignalTypePresent) != 0) {
+            const LdeVUIInfo& vui = globalConfig->vuiInfo;
+            desc.colorRange = (vui.flags & VUIVideoSignalFullRangeFlag) != 0 ? LdpColorRangeFull
+                                                                             : LdpColorRangeLimited;
+            if ((vui.flags & VUIVideoSignalColorDescPresent) != 0) {
+                desc.colorPrimaries = static_cast<LdpColorPrimaries>(vui.colourPrimaries);
+                desc.transferCharacteristics =
+                    static_cast<LdpTransferCharacteristics>(vui.transferCharacteristics);
+                desc.matrixCoefficients = static_cast<LdpMatrixCoefficients>(vui.matrixCoefficients);
+            }
+        }
+        if (output.colorRange != LdpColorRangeUnknown) {
+            desc.colorRange = output.colorRange;
+        }
+        if (output.colorPrimaries != LdpColorPrimariesUnspecified) {
+            desc.colorPrimaries = output.colorPrimaries;
+        }
+        if (output.transferCharacteristics != LdpTransferCharacteristicsUnspecified) {
+            desc.transferCharacteristics = output.transferCharacteristics;
+        }
+        if (output.matrixCoefficients != LdpMatrixCoefficientsUnspecified) {
+            desc.matrixCoefficients = output.matrixCoefficients;
+        }
+    }
+
+    // Shared output setup for separate conversion and fused upscale/conversion.
+    PictureVulkan* vPrepareOutput(VulkanFrameContext* context, LdpPictureDesc& desc)
+    {
+        auto* output = fromPipeline(context->getFrame()->outputPicture);
+        if (!output) {
+            return nullptr;
+        }
+        desc.colorFormat = ldpPictureLayoutFormat(&output->layout);
+        resolveOutputColor(context->getFrame()->globalConfig, *output, desc);
+        return output->setDescAndBind(desc, pipeline::BufferUsageOut) ? output : nullptr;
+    }
+
+    void vSetOutputCrop(VulkanFrameContext* context)
+    {
+        const auto* gc = context->getFrame()->globalConfig;
+        if (gc && gc->cropEnabled) {
+            auto* output = context->getFrame()->outputPicture;
+            output->margins = {gc->crop.left, gc->crop.top, gc->crop.right, gc->crop.bottom};
+        }
+    }
+
+    bool vUpscaleToRgba(PipelineVulkan* pipeline, VulkanFrameContext* context, const PictureVulkan* temporalLuma)
+    {
+        auto* frame = context->getFrame();
+        auto* source = fromPipeline(frame->basePicture);
+        LdpPictureDesc desc{};
+        source->getDesc(desc);
+        desc.width *= 2;
+        desc.height *= 2;
+        auto* output = vPrepareOutput(context, desc);
+        if (!output) {
+            return false;
+        }
+        VulkanUpscaleToRgbaArgs args{};
+        args.src = source;
+        args.dst = output;
+        args.bitDepth = frame->baseBitdepth;
+        args.pa = frame->globalConfig->predictedAverageEnabled;
+        args.matrixCoefficients = desc.matrixCoefficients;
+        args.colorRange = desc.colorRange;
+        args.context = context;
+        args.temporalLuma = temporalLuma;
+        if (!pipeline->backend().upscaleToRgba(&frame->globalConfig->kernel, &args)) {
+            return false;
+        }
+        vSetOutputCrop(context);
+        return true;
+    }
+
     // Convert the internal picture to the requested output format.
     bool vConvertFromInternal(PipelineVulkan* pipeline, VulkanFrameContext* context,
                               uint32_t bitDepth, uint8_t intermediatePtr)
@@ -237,21 +319,9 @@ namespace {
         LdpPictureDesc dstDesc;
         srcPicture->getDesc(dstDesc);
 
-        auto* dstPicture = fromPipeline(context->getFrame()->outputPicture);
+        auto* dstPicture = vPrepareOutput(context, dstDesc);
         if (!dstPicture) {
-            VNLogError("dstPicture is null for ConvertFromInternal");
-            return false;
-        }
-
-        dstDesc.colorFormat = context->getFrame()->outputPicture->layout.layoutInfo->format;
-
-        PictureVulkan* outPicture = fromPipeline(context->getFrame()->outputPicture);
-        if (!outPicture) {
-            VNLogError("outPicture is null for ConvertFromInternal");
-            return false;
-        }
-        if (!outPicture->setDescAndBind(dstDesc, pipeline::BufferUsageOut)) {
-            VNLogError("setDescAndBind failed for ConvertFromInternal");
+            VNLogError("Failed to prepare output picture");
             return false;
         }
 
@@ -266,9 +336,9 @@ namespace {
         args.sharpenStrength = gc ? context->getFrame()->sharpeningStrength(0) : 0.0f;
         args.temporal = pipeline->m_temporalPicture;
         args.numEnhancedPlanes = context->getFrame()->numEnhancedPlanes();
-        args.addTemporal = gc && gc->temporalEnabled && !context->getFrame()->isPassthrough() &&
-                           pipeline->m_temporalPicture && pipeline->m_temporalPicture->buffer != nullptr &&
-                           !pipeline->m_temporalPicture->temporalBufferEmpty;
+        args.matrixCoefficients = dstDesc.matrixCoefficients;
+        args.colorRange = dstDesc.colorRange;
+        args.addTemporal = context->getFrame()->needsTemporalAdd(pipeline->m_temporalPicture, context);
         args.context = context;
 
         if (!pipeline->backend().convertOut(&args)) {
@@ -276,14 +346,7 @@ namespace {
             return false;
         }
 
-        // Crop only applies when there's an LCEVC global configuration; the
-        // unscaled-passthrough path runs without one.
-        if (gc && gc->cropEnabled) {
-            args.dst->margins.left = gc->crop.left;
-            args.dst->margins.right = gc->crop.right;
-            args.dst->margins.top = gc->crop.top;
-            args.dst->margins.bottom = gc->crop.bottom;
-        }
+        vSetOutputCrop(context);
 
         return true;
     }
@@ -342,13 +405,12 @@ namespace {
 
     // Bind the resources shared by apply dispatches at this LOQ.
     bool vApplyCommon(PipelineVulkan* pipeline, VulkanFrameContext* context,
-                      LdpEnhancementTile* enhancementTile, uint8_t intermediatePtr, bool applyDirect)
+                      LdpEnhancementTile* enhancementTile, PictureVulkan* picture, bool applyDirect)
     {
         VNTraceScopedNamedArgs("vulkan:vApplyCommon", "timestamp", context->getFrame()->timestamp,
                                "loq", static_cast<uint32_t>(enhancementTile->loq));
-        auto* picture = context->getFrame()->getIntermediatePicture(intermediatePtr);
-        if (!picture) {
-            VNLogError("Invalid picture for intermediatePtr %u", intermediatePtr);
+        if (applyDirect && !picture) {
+            VNLogError("Missing output picture for direct apply");
             return false;
         }
 
@@ -356,6 +418,7 @@ namespace {
         pipeline->prepareApplyCommonArgs(args, picture, enhancementTile, context, applyDirect);
         if (!applyDirect) {
             args.temporalPicture = pipeline->m_temporalPicture;
+            args.temporalRefresh = context->getFrame()->config.temporalRefresh;
         }
 
         if (!pipeline->backend().applyCommon(&args)) {
@@ -392,17 +455,11 @@ namespace {
 
     // Apply a tile to the temporal buffer.
     bool vApplyCmdBufferTemporal(PipelineVulkan* pipeline, VulkanFrameContext* context,
-                                 LdpEnhancementTile* enhancementTile, uint8_t intermediatePtr)
+                                 LdpEnhancementTile* enhancementTile, PictureVulkan* picture)
     {
         VNLogDebug("taskApplyCmdBufferTemporal timestamp:%" PRIx64 " tile:%d loq:%d plane:%d",
                    context->getFrame()->timestamp, enhancementTile->tile,
                    (uint32_t)enhancementTile->loq, enhancementTile->plane);
-
-        auto* picture = context->getFrame()->getIntermediatePicture(intermediatePtr);
-        if (!picture) {
-            VNLogError("Invalid picture for intermediatePtr %u", intermediatePtr);
-            return false;
-        }
 
         VulkanApplyTileArgs args{};
         pipeline->prepareApplyTileArgs(args, picture, enhancementTile, context, false);
@@ -414,6 +471,43 @@ namespace {
         }
 
         return true;
+    }
+
+    // LOQ0 consumes the remaining tiles. The fused path has no upscaled intermediate picture.
+    bool vApplyTemporalLoq0(PipelineVulkan* pipeline, VulkanFrameContext* context,
+                            PictureVulkan* picture, uint32_t firstTile, bool hasCommands)
+    {
+        auto* frame = context->getFrame();
+        context->waitEvent();
+        if (!hasCommands) {
+            context->prepareTemporalHistory(*pipeline->m_temporalPicture, frame->config.temporalRefresh);
+        } else if (!vApplyCommon(pipeline, context, frame->getEnhancementTile(firstTile), picture, false)) {
+            return false;
+        }
+        for (uint32_t i = firstTile; i < frame->enhancementTileCount; ++i) {
+            auto* tile = frame->getEnhancementTile(i);
+            assert(tile->loq == LOQ0);
+            if (!vApplyCmdBufferTemporal(pipeline, context, tile, picture)) {
+                return false;
+            }
+            ldeCmdBufferGpuFree(&tile->bufferGpu, &tile->bufferGpuBuilder);
+        }
+        if (hasCommands) {
+            context->insertComputeBarrier("barrier_after_apply_loq0_temporal");
+        }
+        return true;
+    }
+
+    void vReleaseEmptyTiles(FrameVulkan* frame, uint32_t& nextTile, LdeLOQIndex loq)
+    {
+        for (; nextTile < frame->enhancementTileCount; ++nextTile) {
+            auto* tile = frame->getEnhancementTile(nextTile);
+            if (tile->loq != loq) {
+                break;
+            }
+            assert(tile->bufferGpu.commandCount == 0);
+            ldeCmdBufferGpuFree(&tile->bufferGpu, &tile->bufferGpuBuilder);
+        }
     }
 
     struct TaskVulkanDecodeData
@@ -446,6 +540,20 @@ namespace {
         if (outcomeSet) {
             frame->signalComputeTaskDone();
         }
+    }
+
+    void submitVulkanDecode(PipelineVulkan* pipeline, VulkanFrameContext* context, bool temporalEnabled)
+    {
+        // Keep the temporal event chain ordered through the output dispatch.
+        if (temporalEnabled) {
+            context->setEvent();
+        }
+        if (!VNTraceFuncNamed("vulkan:decode.submit", pipeline->backend().compute().endCompute(context))) {
+            VNLogError("Failed to end Vulkan compute");
+            abortVulkanTask(pipeline, context->getFrame(), context);
+            return;
+        }
+        pipeline->addCompletionContext(context);
     }
 
     void* taskVulkanDecode(LdcTask* task, const LdcTaskPart* /*part*/)
@@ -488,6 +596,7 @@ namespace {
 
         uint32_t enhancementTileIdx = 0;
 
+#if VN_SDK_FEATURE(TRACING)
         // Tile counts
         uint32_t tileCountTotal{};
         for (int loq = 0; loq < LOQEnhancedCount; ++loq) {
@@ -495,9 +604,10 @@ namespace {
                 tileCountTotal += globalConfig.numTiles[plane][loq];
             }
         }
+#endif
 
         // GpuCommandBuffer sizes
-        const uint32_t gpuCommandBufferSize[LOQEnhancedCount] = {
+        const std::array<uint32_t, LOQEnhancedCount> gpuCommandBufferSize = {
             frame->getTotalGpuCommandBufferSize(LOQ0),
             frame->getTotalGpuCommandBufferSize(LOQ1),
         };
@@ -530,6 +640,39 @@ namespace {
             abortVulkanTask(pipeline, frame, frameContext);
             return nullptr;
         }
+        // Check before allocating internal pictures.
+        const bool temporalEnabled = globalConfig.temporalEnabled && !frame->isPassthrough();
+        auto* temporal = pipeline->m_temporalPicture;
+        const bool addTemporal = frame->needsTemporalAdd(temporal);
+        const bool hasLoq0Commands = gpuCommandBufferSize[LOQ0] != 0;
+        if (frame->canFuseYuvUpscaleToRgba(gpuCommandBufferSize, addTemporal,
+                                           pipeline->configuration().highlightResiduals) &&
+            (!addTemporal || hasLoq0Commands ||
+             (temporal->layout.width == frame->outputPicture->layout.width &&
+              temporal->layout.height == frame->outputPicture->layout.height &&
+              ldpPictureLayoutFormat(&temporal->layout) == LdpColorFormatI420_16_LE))) {
+            // Any LOQ1 tiles are empty. Temporal apply consumes the remaining LOQ0 tiles.
+            vReleaseEmptyTiles(frame, enhancementTileIdx, LOQ1);
+            if (temporalEnabled) {
+                if (!vApplyTemporalLoq0(pipeline, frameContext, nullptr, enhancementTileIdx,
+                                        hasLoq0Commands)) {
+                    abortVulkanTask(pipeline, frame, frameContext);
+                    return nullptr;
+                }
+            } else {
+                vReleaseEmptyTiles(frame, enhancementTileIdx, LOQ0);
+            }
+            // Refresh and apply can change whether this frame needs the temporal plane.
+            const auto* temporalLuma = frame->needsTemporalAdd(temporal, frameContext) ? temporal : nullptr;
+            if (!vUpscaleToRgba(pipeline, frameContext, temporalLuma)) {
+                VNLogError("Fused upscale to RGBA failed");
+                abortVulkanTask(pipeline, frame, frameContext);
+                return nullptr;
+            }
+            submitVulkanDecode(pipeline, frameContext, temporalEnabled);
+            return nullptr;
+        }
+
         std::array<bool, kLdpPictureMaxNumPlanes> selectedPhysicalPlanes{};
         selectedPhysicalPlanes.fill(true);
         if (!vConvertToInternal(pipeline, frameContext, selectedPhysicalPlanes)) {
@@ -552,7 +695,8 @@ namespace {
         if (gpuCommandBufferSize[LOQ1] > 0) {
             // Bind descriptor sets once for the LOQ before processing all planes
             LdpEnhancementTile* firstTile = frame->getEnhancementTile(enhancementTileIdx);
-            if (!vApplyCommon(pipeline, frameContext, firstTile, intermediatePtr, true)) {
+            if (!vApplyCommon(pipeline, frameContext, firstTile,
+                              frame->getIntermediatePicture(intermediatePtr), true)) {
                 VNLogError("vApplyCommon failed for LOQ1");
                 abortVulkanTask(pipeline, frame, frameContext);
                 return nullptr;
@@ -575,6 +719,8 @@ namespace {
             }
             // Memory barrier after all LOQ1 apply dispatches
             frameContext->insertComputeBarrier("barrier_after_apply_loq1");
+        } else {
+            vReleaseEmptyTiles(frame, enhancementTileIdx, LOQ1);
         }
 
         // Upsample from combined intermediate picture to preliminary output picture
@@ -587,60 +733,23 @@ namespace {
             intermediatePtr--;
         }
 
-        const bool temporalEnabled = globalConfig.temporalEnabled && !frame->isPassthrough();
+        auto* loq0Picture = frame->getIntermediatePicture(intermediatePtr);
+        if (temporalEnabled) {
+            if (!vApplyTemporalLoq0(pipeline, frameContext, loq0Picture, enhancementTileIdx,
+                                    hasLoq0Commands)) {
+                abortVulkanTask(pipeline, frame, frameContext);
+                return nullptr;
+            }
+            enhancementTileIdx = frame->enhancementTileCount;
 
-        // Bind descriptor sets once for LOQ0 before processing all planes
-        if (gpuCommandBufferSize[LOQ0] > 0) {
-            const bool applyDirect = !temporalEnabled;
-            LdpEnhancementTile* firstTile = frame->getEnhancementTile(enhancementTileIdx);
-            if (!vApplyCommon(pipeline, frameContext, firstTile, intermediatePtr, applyDirect)) {
+        } else {
+            if (hasLoq0Commands &&
+                !vApplyCommon(pipeline, frameContext, frame->getEnhancementTile(enhancementTileIdx),
+                              loq0Picture, true)) {
                 VNLogError("vApplyCommon failed for LOQ0");
                 abortVulkanTask(pipeline, frame, frameContext);
                 return nullptr;
             }
-        }
-
-        if (temporalEnabled) {
-            // Wait for this context's previous temporal work before accessing the shared buffer.
-            frameContext->waitEvent();
-
-            for (uint8_t plane = 0; plane < numImagePlanes; ++plane) {
-                if (plane == 0) {
-                    if (frame->config.temporalRefresh && pipeline->m_temporalPicture->buffer) {
-                        auto* temporalBuffer = fromPipeline(pipeline->m_temporalPicture->buffer);
-                        if (temporalBuffer->usage() == pipeline::BufferUsageInternal) {
-                            temporalBuffer->clearCmd(frameContext->getCommandBuffer());
-                        } else {
-                            temporalBuffer->clear();
-                        }
-                        pipeline->m_temporalPicture->temporalBufferEmpty = true;
-                    }
-                }
-
-                const bool isEnhanced0 = frame->isPlaneEnhanced(LOQ0, plane);
-                if (isEnhanced0 && frameConfig.loqEnabled[LOQ0]) {
-                    const uint32_t numPlaneTiles = globalConfig.numTiles[plane][LOQ0];
-                    for (unsigned tile = 0; tile < numPlaneTiles; ++tile) {
-                        LdpEnhancementTile* et{frame->getEnhancementTile(enhancementTileIdx++)};
-                        assert(et->loq == LOQ0 && et->tile == tile);
-                        if (et->bufferGpu.commandCount != 0) {
-                            pipeline->m_temporalPicture->temporalBufferEmpty = false;
-                        }
-                        if (!vApplyCmdBufferTemporal(pipeline, frameContext, et, intermediatePtr)) {
-                            VNLogError("vApplyCmdBufferTemporal failed for LOQ0 tile %u", tile);
-                            abortVulkanTask(pipeline, frame, frameContext);
-                            return nullptr;
-                        }
-                        ldeCmdBufferGpuFree(&et->bufferGpu, &et->bufferGpuBuilder);
-                    }
-                }
-            }
-
-            if (gpuCommandBufferSize[LOQ0] > 0) {
-                frameContext->insertComputeBarrier("barrier_after_apply_loq0_temporal");
-            }
-
-        } else {
             for (uint8_t plane = 0; plane < numImagePlanes; ++plane) {
                 const bool isEnhanced0 = frame->isPlaneEnhanced(LOQ0, plane);
                 if (isEnhanced0 && frameConfig.loqEnabled[LOQ0]) {
@@ -672,22 +781,7 @@ namespace {
             return nullptr;
         }
 
-        // Fused convert-out reads the temporal buffer, so signal only after that read is complete.
-        if (temporalEnabled) {
-            frameContext->setEvent();
-        }
-
-        // end Vulkan recording state
-        const bool computeEnded =
-            VNTraceFuncNamed("vulkan:decode.submit", compute.endCompute(frameContext));
-        if (!computeEnded) {
-            VNLogError("Failed to end Vulkan compute");
-            abortVulkanTask(pipeline, frame, frameContext);
-            return nullptr;
-        }
-
-        pipeline->addCompletionContext(frameContext);
-
+        submitVulkanDecode(pipeline, frameContext, temporalEnabled);
         return nullptr;
     }
 

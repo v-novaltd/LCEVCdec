@@ -307,6 +307,16 @@ const LdppDitherFrame* PipelineVulkan::findFreedFrameDither(uint64_t timestamp) 
     return nullptr;
 }
 
+void PipelineVulkan::resetTemporalBuffers()
+{
+    PipelineBase::resetTemporalBuffers();
+    // Device-local storage is cleared when it is next allocated for decoding.
+    if (m_temporalPicture) {
+        m_temporalPicture->unbindBuffer();
+        m_temporalPicture->temporalBufferState = TemporalBufferState::NeedsClear;
+    }
+}
+
 pipeline::TemporalBufferBase* PipelineVulkan::getTemporalBuffer(uint32_t n)
 {
     if (n >= m_temporalBuffers.size()) {
@@ -599,8 +609,8 @@ void PipelineVulkan::prepareApplyCommonArgs(VulkanApplyCommonArgs& args, Picture
         getSubsamplingShifts(m_chroma, widthShift, heightShift);
     }
     args.chroma = m_chroma;
-    args.planeWidth = picture->getActiveWidth() >> widthShift;
-    args.planeHeight = picture->getActiveHeight() >> heightShift;
+    args.planeWidth = picture ? picture->getActiveWidth() >> widthShift : enhancementTile->planeWidth;
+    args.planeHeight = picture ? picture->getActiveHeight() >> heightShift : enhancementTile->planeHeight;
     args.plane = enhancementTile->plane;
     args.loq = enhancementTile->loq;
     args.transform = context->getFrame()->globalConfig->transform;
@@ -620,8 +630,8 @@ void PipelineVulkan::prepareApplyTileArgs(VulkanApplyTileArgs& args, PictureVulk
     if (enhancementTile->plane != 0) {
         getSubsamplingShifts(m_chroma, widthShift, heightShift);
     }
-    args.planeWidth = picture->getActiveWidth() >> widthShift;
-    args.planeHeight = picture->getActiveHeight() >> heightShift;
+    args.planeWidth = picture ? picture->getActiveWidth() >> widthShift : enhancementTile->planeWidth;
+    args.planeHeight = picture ? picture->getActiveHeight() >> heightShift : enhancementTile->planeHeight;
     args.plane = enhancementTile->plane;
     args.bufferGpu = enhancementTile->bufferGpu;
     args.tileX = enhancementTile->tileX;

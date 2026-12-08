@@ -53,20 +53,3 @@ int clamp_s15(int v) { return clamp(v >> 14, -16384, 16383); }
 int saturateS16(int v) { return clamp(v, -32768, 32767); }
 
 ivec2 saturateS16(ivec2 v) { return ivec2(saturateS16(v.x), saturateS16(v.y)); }
-
-uvec4 fromInternalTo8bit(ivec4 vals)
-{
-    const int shift = 7;
-    const int halfv = ((1 << shift) / 2);
-    return uvec4(uint(clamp(((vals.x + 0x4000 + halfv) >> shift), 0, 32767 >> shift)), //
-                 uint(clamp(((vals.y + 0x4000 + halfv) >> shift), 0, 32767 >> shift)), //
-                 uint(clamp(((vals.z + 0x4000 + halfv) >> shift), 0, 32767 >> shift)), //
-                 uint(clamp(((vals.w + 0x4000 + halfv) >> shift), 0, 32767 >> shift)));
-}
-
-uvec2 fromInternalTo16bit(ivec2 vals, int shift)
-{
-    const int halfv = ((1 << shift) / 2);
-    return uvec2(uint(clamp(((vals.x + 0x4000 + halfv) >> shift), 0, 32767 >> shift)),
-                 uint(clamp(((vals.y + 0x4000 + halfv) >> shift), 0, 32767 >> shift)));
-}

@@ -121,7 +121,6 @@ public:
     };
 
     bool needsSurfaceRecreate() const { return m_pendingSurfaceRecreate; }
-    void clearSurfaceRecreateFlag() { m_pendingSurfaceRecreate = false; }
 
 #if VN_OS(ANDROID)
     bool getWindowSize(int& width, int& height) const

@@ -30,7 +30,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/modules/CMakeSetup.cmake")
 project(
     LCEVCdec_SDK
     DESCRIPTION "The Open Source LCEVC Decoder SDK"
-    VERSION 4.3.1
+    VERSION 4.3.2
     LANGUAGES CXX C)
 
 list(APPEND CMAKE_MODULE_PATH "${LCEVC_ROOT_DIR}/cmake/modules")
@@ -154,8 +154,8 @@ if (VN_SDK_TRACING_SYSTEM_SINK AND NOT VN_SDK_TRACING)
     set(VN_SDK_TRACING_SYSTEM_SINK OFF)
 endif ()
 
-if (VN_SDK_TRACING_SYSTEM_SINK AND NOT ANDROID)
-    message(FATAL_ERROR "VN_SDK_TRACING_SYSTEM_SINK is currently only available for Android builds")
+if (VN_SDK_TRACING_SYSTEM_SINK AND NOT (ANDROID OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+    message(FATAL_ERROR "VN_SDK_TRACING_SYSTEM_SINK is only available for Android and Linux builds")
 endif ()
 
 # Module Versions

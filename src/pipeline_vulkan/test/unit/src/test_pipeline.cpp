@@ -15,7 +15,6 @@
 #include "frame_vulkan.h"
 #include "picture_vulkan.h"
 #include "pipeline_vulkan.h"
-#include "test_utility.h"
 //
 #include <LCEVC/common/acceleration.h>
 #include <LCEVC/common/cpp_tools.h>
@@ -146,6 +145,36 @@ TEST_P(PipelineVulkanSubmissionOrder, LaterReadyFramesSubmitInOrderWithoutWaitin
 }
 
 INSTANTIATE_TEST_SUITE_P(WorkerCounts, PipelineVulkanSubmissionOrder, testing::Values(1, 2, 4));
+
+TEST(PipelineVulkanFrame, CommandBufferTotalsIncludeEveryPlaneAndLoq)
+{
+    LdeGlobalConfig global{};
+    global.chroma = CT420;
+    global.width = 64;
+    global.height = 64;
+    global.numPlanes = RCMaxPlanes;
+    global.numLayers = RCLayerCountDDS;
+    global.transform = TransformDDS;
+    FrameVulkan frame(ldcMemoryAllocatorMalloc(), ldcMemoryAllocatorMalloc(), 0);
+    frame.globalConfig = &global;
+    frame.config.loqEnabled[LOQ0] = frame.config.loqEnabled[LOQ1] = true;
+    for (int plane = 0; plane < RCMaxPlanes; ++plane) {
+        global.tileWidth[plane] = plane == 0 ? 64 : 32;
+        global.tileHeight[plane] = global.tileWidth[plane];
+        global.numTiles[plane][LOQ0] = global.numTiles[plane][LOQ1] = 1;
+    }
+    ASSERT_TRUE(frame.initializeCommandBuffers());
+    EXPECT_EQ(RCMaxPlanes * LOQEnhancedCount, frame.enhancementTileCount);
+    EXPECT_EQ(0u, frame.getTotalGpuCommandBufferSize(LOQ0));
+    EXPECT_EQ(0u, frame.getTotalGpuCommandBufferSize(LOQ1));
+    for (uint32_t tile = 0; tile < frame.enhancementTileCount; ++tile) {
+        auto* enhancement = frame.getEnhancementTile(tile);
+        enhancement->bufferGpu.commandCount = 1;
+        EXPECT_GT(frame.getTotalGpuCommandBufferSize(enhancement->loq), 0u);
+        enhancement->bufferGpu.commandCount = 0;
+    }
+    frame.releaseCommandBuffers();
+}
 
 TEST(VulkanPhysicalPlaneMapping, PlanarComponentsMapToSeparatePlanes)
 {

@@ -45,7 +45,7 @@ layout(push_constant) uniform consts {
     int containerOffsetOut;
     int containerStrideV;
     int containerOffsetV;
-    int shift;
+    int bitDepth;
     int sharpenStrength;
     int nv21Swap; // retained for layout parity; buffer-output shaders do not read it
     int containerStrideTemporal0;
@@ -58,7 +58,7 @@ layout(push_constant) uniform consts {
     int containerOffsetU;
     int containerStrideUVOut;
     int containerOffsetUVOut;
-};
+} pc;
 // clang-format on
 
 ivec2 loadInternalPair(int packedX, int py, int stride, int offset, int temporalStride, int temporalOffset)
@@ -78,45 +78,40 @@ int loadInternalValue(int px, int py, int stride, int offset, int temporalStride
     return ((px & 1) == 0) ? vals.x : vals.y;
 }
 
-int toOutputValue(int internalValue, int outputShift)
-{
-    const int rounding = (1 << outputShift) / 2;
-    const int maxValue = 32767 >> outputShift;
-    return clamp((internalValue + 0x4000 + rounding) >> outputShift, 0, maxValue);
-}
+// Each output shader provides these helpers for its quantization range.
+int toOutputValue(int value);
+int clampOutput(int value);
 
-int sharpenPixel(int px, int py, int outputShift)
+int sharpenPixel(int px, int py)
 {
-    const int center = toOutputValue(loadInternalValue(px, py, containerStrideIn, containerOffsetIn,
-                                                       containerStrideTemporal0, containerOffsetTemporal0),
-                                     outputShift);
-    if (px <= 0 || px + 1 >= width || py <= 0 || py + 1 >= height) {
+    const int center =
+        toOutputValue(loadInternalValue(px, py, pc.containerStrideIn, pc.containerOffsetIn,
+                                        pc.containerStrideTemporal0, pc.containerOffsetTemporal0));
+    if (px <= 0 || px + 1 >= pc.width || py <= 0 || py + 1 >= pc.height) {
         return center;
     }
 
-    const int left = toOutputValue(loadInternalValue(px - 1, py, containerStrideIn, containerOffsetIn,
-                                                     containerStrideTemporal0, containerOffsetTemporal0),
-                                   outputShift);
+    const int left =
+        toOutputValue(loadInternalValue(px - 1, py, pc.containerStrideIn, pc.containerOffsetIn,
+                                        pc.containerStrideTemporal0, pc.containerOffsetTemporal0));
     const int right =
-        toOutputValue(loadInternalValue(px + 1, py, containerStrideIn, containerOffsetIn,
-                                        containerStrideTemporal0, containerOffsetTemporal0),
-                      outputShift);
-    const int top = toOutputValue(loadInternalValue(px, py - 1, containerStrideIn, containerOffsetIn,
-                                                    containerStrideTemporal0, containerOffsetTemporal0),
-                                  outputShift);
+        toOutputValue(loadInternalValue(px + 1, py, pc.containerStrideIn, pc.containerOffsetIn,
+                                        pc.containerStrideTemporal0, pc.containerOffsetTemporal0));
+    const int top =
+        toOutputValue(loadInternalValue(px, py - 1, pc.containerStrideIn, pc.containerOffsetIn,
+                                        pc.containerStrideTemporal0, pc.containerOffsetTemporal0));
     const int bottom =
-        toOutputValue(loadInternalValue(px, py + 1, containerStrideIn, containerOffsetIn,
-                                        containerStrideTemporal0, containerOffsetTemporal0),
-                      outputShift);
+        toOutputValue(loadInternalValue(px, py + 1, pc.containerStrideIn, pc.containerOffsetIn,
+                                        pc.containerStrideTemporal0, pc.containerOffsetTemporal0));
     const int weight = (center << 2) - (left + right + top + bottom);
 
     // Preserve the full signed product: 14-bit output can overflow a 32-bit multiply here.
     int high;
     int low;
-    imulExtended(sharpenStrength, weight, high, low);
+    imulExtended(pc.sharpenStrength, weight, high, low);
     const uint lowBits = uint(low);
     const uint roundedLowBits = lowBits + 32768u;
     high += (roundedLowBits < lowBits) ? 1 : 0;
     const int coefficient = int((uint(high) << 16) | (roundedLowBits >> 16));
-    return clamp(center + coefficient, 0, 32767 >> outputShift);
+    return clampOutput(center + coefficient);
 }

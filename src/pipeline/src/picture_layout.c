@@ -122,32 +122,6 @@ uint8_t ldpColorFormatPlaneHeightShift(LdpColorFormat format, uint32_t planeIdx)
 LdeChroma ldpColorFormatChroma(LdpColorFormat format)
 {
     return findLayoutInfo(format, kExternalFormat)->chromSubsampling;
-#if 0
-    const LdpPictureLayoutInfo* info = findLayoutInfo(format, kExternalFormat);
-
-    if (info->format == LdpColorFormatUnknown) {
-        return CT420;
-    }
-    if (info->colorSpace == LdpColorSpaceGreyscale) {
-        return CTMonochrome;
-    }
-    if (info->colorSpace != LdpColorSpaceYUV) {
-        // RGB / packed formats: no chroma subsampling.
-        return CT444;
-    }
-    const uint8_t ws = info->planeWidthShift[1];
-    const uint8_t hs = info->planeHeightShift[1];
-    if (ws == 1 && hs == 1) {
-        return CT420;
-    }
-    if (ws == 1 && hs == 0) {
-        return CT422;
-    }
-    if (ws == 0 && hs == 0) {
-        return CT444;
-    }
-    return CT420;
-#endif
 }
 
 LdeChroma ldpPictureLayoutChroma(const LdpPictureLayout* layout)

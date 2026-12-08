@@ -21,35 +21,40 @@
 layout(local_size_x_id = SPECID_LOCAL_SIZE_X, local_size_y_id = SPECID_LOCAL_SIZE_Y,
        local_size_z_id = SPECID_LOCAL_SIZE_Z) in;
 
+const int outputBitDepth = 8;
 #include "convert_out_common.glsl"
+#include "convert_out_fixed_quantization.glsl"
 
 void writeRow(int packedX, int py)
 {
     uvec4 outputValues;
     if (sharpen) {
         const int px = packedX << 2;
-        outputValues = uvec4(sharpenPixel(px, py, 7), sharpenPixel(px + 1, py, 7),
-                             sharpenPixel(px + 2, py, 7), sharpenPixel(px + 3, py, 7));
+        outputValues = uvec4(sharpenPixel(px, py), sharpenPixel(px + 1, py),
+                             sharpenPixel(px + 2, py), sharpenPixel(px + 3, py));
     } else {
-        const ivec2 values0 = loadInternalPair(packedX << 1, py, containerStrideIn, containerOffsetIn,
-                                               containerStrideTemporal0, containerOffsetTemporal0);
-        const ivec2 values1 = loadInternalPair((packedX << 1) + 1, py, containerStrideIn, containerOffsetIn,
-                                               containerStrideTemporal0, containerOffsetTemporal0);
-        outputValues = fromInternalTo8bit(ivec4(values0, values1));
+        const ivec2 values0 =
+            loadInternalPair(packedX << 1, py, pc.containerStrideIn, pc.containerOffsetIn,
+                             pc.containerStrideTemporal0, pc.containerOffsetTemporal0);
+        const ivec2 values1 =
+            loadInternalPair((packedX << 1) + 1, py, pc.containerStrideIn, pc.containerOffsetIn,
+                             pc.containerStrideTemporal0, pc.containerOffsetTemporal0);
+        outputValues = toOutputValue(ivec4(values0, values1));
     }
-    dst.samples[uint(containerOffsetOut + py * containerStrideOut + packedX)] = pack8bit(outputValues);
+    dst.samples[uint(pc.containerOffsetOut + py * pc.containerStrideOut + packedX)] =
+        pack8bit(outputValues);
 }
 
 void main()
 {
     const int packedX = int(gl_GlobalInvocationID.x);
     const int y = int(gl_GlobalInvocationID.y) << 1;
-    if ((packedX << 2) >= width || y >= height) {
+    if ((packedX << 2) >= pc.width || y >= pc.height) {
         return;
     }
 
     writeRow(packedX, y);
-    if (y + 1 < height) {
+    if (y + 1 < pc.height) {
         writeRow(packedX, y + 1);
     }
 }

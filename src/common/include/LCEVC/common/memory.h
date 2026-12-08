@@ -124,7 +124,7 @@ typedef struct LdcMemoryAllocator
  * @param[in]       size          The number of bytes to allocate.
  * @param[in]       alignment     The alignment for this block - must be a 0 (default) , or a power of 2
  * @param[in]       clearToZero   True if memory should be cleared to zero
- * @param[in]       diagSite      If not null, a pointer to a static LdcDiagSite`
+ * @param[in]       diagSite      If not null, a pointer to a static `LdcDiagSite`
  * @param[in]       diagId        A 64 bit id to be attached to diagnostics
  */
 void ldcMemoryAllocate(LdcMemoryAllocator* allocator, LdcMemoryAllocation* allocation, size_t size,

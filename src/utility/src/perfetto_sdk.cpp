@@ -14,6 +14,10 @@
 
 #include <LCEVC/utility/perfetto_sdk.h>
 
+#if defined(VN_PERFETTO_API_BRIDGE)
+#include "diagnostics.h"
+#endif
+
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -51,6 +55,9 @@ public:
         {
             std::lock_guard<std::mutex> lock(gHandlerMutex);
             if (gHandlerRegistered && ldcDiagnosticsStateGet()) {
+#if defined(VN_PERFETTO_API_BRIDGE)
+                LCEVC_FlushDiagnostics(ldcDiagnosticsStateGet());
+#endif
                 ldcDiagnosticsFlush();
             }
         }
@@ -420,6 +427,13 @@ bool lcevcPerfettoSdkRegister()
         !ldcDiagnosticsHandlerPush(lcevcPerfettoDiagnosticHandler, nullptr)) {
         return false;
     }
+#if defined(VN_PERFETTO_API_BRIDGE)
+    if (!LCEVC_RegisterDiagnosticsHandler(ldcDiagnosticsStateGet(), lcevcPerfettoDiagnosticHandler, nullptr)) {
+        void* userData = nullptr;
+        ldcDiagnosticsHandlerPop(lcevcPerfettoDiagnosticHandler, &userData);
+        return false;
+    }
+#endif
     gHandlerRegistered = true;
     return true;
 }
@@ -432,6 +446,9 @@ void lcevcPerfettoSdkUnregister()
             return;
         }
         if (ldcDiagnosticsStateGet()) {
+#if defined(VN_PERFETTO_API_BRIDGE)
+            LCEVC_UnregisterDiagnosticsHandler(ldcDiagnosticsStateGet(), lcevcPerfettoDiagnosticHandler);
+#endif
             ldcDiagnosticsFlush();
             void* userData = nullptr;
             ldcDiagnosticsHandlerPop(lcevcPerfettoDiagnosticHandler, &userData);

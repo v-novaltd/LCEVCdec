@@ -79,6 +79,8 @@ public:
     FrameVulkan* allocateFrame(uint64_t timestamp) override;
     void freeFrame(pipeline::FrameBase* frame) override;
 
+    void resetTemporalBuffers() override;
+
     pipeline::TemporalBufferBase* getTemporalBuffer(uint32_t n) override;
     LdppDitherGlobal* ditherGlobal() override { return &m_dither; }
 

@@ -24,6 +24,8 @@
 #include <LCEVC/enhancement/bitstream_types.h>
 #include <vulkan/vulkan.h>
 
+#include <array>
+
 #if VN_OS(ANDROID)
 #include <vulkan/vulkan_android.h>
 
@@ -88,6 +90,11 @@ public:
     bool upscale(const LdeKernel* kernel, const VulkanUpscaleArgs* params, uint8_t plane)
     {
         return m_compute->upscale(kernel, params, plane);
+    }
+
+    bool upscaleToRgba(const LdeKernel* kernel, const VulkanUpscaleToRgbaArgs* params)
+    {
+        return m_compute->upscaleToRgba(kernel, params);
     }
 
     bool applyCommon(VulkanApplyCommonArgs* params) { return m_compute->applyCommon(params); }
@@ -162,7 +169,12 @@ private:
                                                         const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData,
                                                         void* pUserData);
 
-    static const std::vector<const char*> validationLayers;
+    bool validationEnabled() const
+    {
+        return !VN_SDK_FEATURE(MINIMUM_LIB_SIZE) && m_enableValidationLayers;
+    }
+
+    static constexpr std::array<const char*, 1> validationLayers = {"VK_LAYER_KHRONOS_validation"};
 
     bool m_renderingEnabled{};
     int32_t m_deviceOverride{};

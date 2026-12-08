@@ -22,6 +22,8 @@
 #include <cmath>
 #include <cstdio>
 
+#if !VN_SDK_FEATURE(MINIMUM_LIB_SIZE)
+
 namespace lcevc_dec::pipeline_vulkan {
 
 TimestampVulkan::TimestampVulkan(VkDevice device, VkPhysicalDevice physicalDevice,
@@ -339,3 +341,5 @@ void TimestampVulkan::report() const
 }
 
 } // namespace lcevc_dec::pipeline_vulkan
+
+#endif // !VN_SDK_FEATURE(MINIMUM_LIB_SIZE)

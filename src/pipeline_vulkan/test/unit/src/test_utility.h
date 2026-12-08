@@ -36,15 +36,6 @@
 
 namespace vulkan_test_util {
 
-inline std::string hashMd5(const uint8_t* data, size_t size)
-{
-    lcevc_dec::utility::MD5 hash;
-    hash.reset();
-    hash.update(data, size);
-
-    return hash.hexDigest();
-}
-
 inline std::string hashMd5Buffer(lcevc_dec::pipeline::BufferBase* buffer)
 {
     lcevc_dec::utility::MD5 hash;
@@ -110,31 +101,6 @@ inline std::vector<T> generateYUV420FromFixedSeed(uint32_t width, uint32_t heigh
     }
 
     return pixels;
-}
-
-inline std::vector<uint8_t> readRaw(const char* filename) // TODO - use RawReader
-{
-    std::ifstream input(filename, std::ios::binary);
-    if (!input) {
-        std::cout << "Current working directory: " << std::filesystem::current_path() << "\n";
-        throw std::runtime_error("Failed to open file");
-    }
-    std::vector<char> temp(std::istreambuf_iterator<char>(input), {});
-    std::vector<uint8_t> buffer(temp.begin(), temp.end());
-    return buffer;
-}
-
-inline void writeRaw(const char* filename, const uint8_t* data, size_t size) // TODO - use RawWriter
-{
-    std::ofstream output(filename, std::ios::binary);
-    if (!output) {
-        throw std::runtime_error("Failed to open file for writing");
-    }
-
-    output.write((const char*)data, size);
-    if (!output) {
-        throw std::runtime_error("Failed to write data to file");
-    }
 }
 
 // Validate a built GPU command buffer for internal consistency.

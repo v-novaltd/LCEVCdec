@@ -93,7 +93,7 @@ static inline uint32_t ldcDequeReserved(const LdcDeque* deque);
  */
 static inline uint32_t ldcDequeSize(const LdcDeque* deque);
 
-/*! Test if the buffer is empty.`
+/*! Test if the buffer is empty.
  *
  * @param[in] deque              An initialized deque.
  * @return                       True if the buffer is empty.

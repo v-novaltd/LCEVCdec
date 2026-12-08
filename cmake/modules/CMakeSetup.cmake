@@ -229,7 +229,7 @@ function (lcevc_set_properties TARGET)
                                PRIVATE ${LCEVC_ROOT_DIR}/cmake/sources/minimal_runtime_stubs.cpp)
                 target_link_options(${TARGET} ${LINKAGE} PRIVATE -Wl,--strip-all -Wl,--gc-sections
                                     -Wl,--no-eh-frame-hdr)
-                if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+                if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND VN_SDK_LINKER_SUPPORTS_ICF)
                     target_link_options(${TARGET} ${LINKAGE} PRIVATE -Wl,--icf=all)
                 endif ()
                 if (TARGET_PLATFORM STREQUAL "Android")

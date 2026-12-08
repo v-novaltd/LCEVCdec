@@ -60,7 +60,6 @@ typedef enum State
 
 void ldcFormatParseInitialise(LdcFormatParser* parser, const char* format)
 {
-    //    VNCLear(parser);
     parser->format = format;
     parser->ptr = format;
     parser->argumentIndex = 0;

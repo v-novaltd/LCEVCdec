@@ -58,10 +58,6 @@ public:
         ptrToCaller->m_callbackCounts[event]++;
     }
 
-protected:
-    EventDispatcher& GetManager() { return *m_dispatcher; }
-    EventCountArr& GetEventCounts() { return m_callbackCounts; }
-
 private:
     std::unique_ptr<EventDispatcher> m_dispatcher{createEventDispatcher(nullptr)};
     EventCountArr m_callbackCounts = {};

@@ -49,8 +49,6 @@
 
 namespace lcevc_dec::pipeline_vulkan {
 
-const std::vector<const char*> BackendVulkan::validationLayers = {"VK_LAYER_KHRONOS_validation"};
-
 BackendVulkan::BackendVulkan(bool renderingEnabled, int32_t deviceOverride,
                              bool enableValidationLayers, int32_t timestampsLimit, int32_t contextCount)
     : m_renderingEnabled(renderingEnabled)
@@ -78,7 +76,7 @@ void BackendVulkan::destroy()
         vkDestroyDevice(m_device, nullptr);
     }
 
-    if (m_enableValidationLayers) {
+    if (validationEnabled()) {
         DestroyDebugUtilsMessengerEXT(m_instance, m_debugMessenger, nullptr);
     }
 
@@ -164,7 +162,7 @@ void BackendVulkan::DestroyDebugUtilsMessengerEXT(VkInstance instance,
 
 bool BackendVulkan::setupDebugMessenger()
 {
-    if (!m_enableValidationLayers) {
+    if (!validationEnabled()) {
         return true;
     }
     VkDebugUtilsMessengerCreateInfoEXT createInfo{};
@@ -185,7 +183,7 @@ std::vector<const char*> BackendVulkan::getRequiredInstanceExtensions() const
     }
     extensions.push_back("VK_KHR_get_physical_device_properties2");
     extensions.push_back("VK_KHR_external_memory_capabilities");
-    if (m_enableValidationLayers) {
+    if (validationEnabled()) {
         extensions.push_back("VK_EXT_debug_utils");
     }
     return extensions;
@@ -232,7 +230,7 @@ bool BackendVulkan::checkValidationLayerSupport() const
 
 bool BackendVulkan::createInstance()
 {
-    if (m_enableValidationLayers && !checkValidationLayerSupport()) {
+    if (validationEnabled() && !checkValidationLayerSupport()) {
         VNLogError("validation layers requested, but not available!");
         return false;
     }
@@ -253,7 +251,7 @@ bool BackendVulkan::createInstance()
     createInfo.ppEnabledExtensionNames = extensions.data();
 
     VkDebugUtilsMessengerCreateInfoEXT debugCreateInfo{};
-    if (m_enableValidationLayers) {
+    if (validationEnabled()) {
         createInfo.enabledLayerCount = static_cast<uint32_t>(validationLayers.size());
         createInfo.ppEnabledLayerNames = validationLayers.data();
 
@@ -550,7 +548,7 @@ bool BackendVulkan::createLogicalDeviceAndQueues()
     deviceCreateInfo.enabledExtensionCount = static_cast<uint32_t>(deviceExtensions.size());
     deviceCreateInfo.ppEnabledExtensionNames = deviceExtensions.data();
 
-    if (m_enableValidationLayers) {
+    if (validationEnabled()) {
         deviceCreateInfo.enabledLayerCount = static_cast<uint32_t>(validationLayers.size());
         deviceCreateInfo.ppEnabledLayerNames = validationLayers.data();
     } else {

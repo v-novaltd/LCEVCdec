@@ -93,11 +93,6 @@ static inline LdpRenderSendInformation* toLdpRenderSendInformationPtr(LCEVC_Rend
     return reinterpret_cast<LdpRenderSendInformation*>(ptr); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
 }
 
-static inline LCEVC_RenderSendInformation* fromLdpRenderSendInformationPtr(LdpRenderSendInformation* ptr)
-{
-    return reinterpret_cast<LCEVC_RenderSendInformation*>(ptr); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-}
-
 static inline const LdpRenderSendInformation*
 toLdpRenderSendInformationPtr(const LCEVC_RenderSendInformation* ptr)
 {
@@ -107,11 +102,6 @@ toLdpRenderSendInformationPtr(const LCEVC_RenderSendInformation* ptr)
 static inline LdpRenderReceiveInformation* toLdpRenderReceiveInformationPtr(LCEVC_RenderReceiveInformation* ptr)
 {
     return reinterpret_cast<LdpRenderReceiveInformation*>(ptr); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-}
-
-static inline LCEVC_RenderReceiveInformation* fromLdpRenderReceiveInformationPtr(LdpRenderReceiveInformation* ptr)
-{
-    return reinterpret_cast<LCEVC_RenderReceiveInformation*>(ptr); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
 }
 
 static inline const LdpRenderReceiveInformation*

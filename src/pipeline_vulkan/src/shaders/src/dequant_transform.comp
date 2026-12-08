@@ -60,8 +60,8 @@ layout(push_constant) uniform consts {
     uint deblockEnabled;     // Non-zero enables DDS deblocking.
     uint deblockCorner;      // DDS corner coefficient.
     uint deblockSide;        // DDS side coefficient.
-};
-    // clang-format on
+} pc;
+// clang-format on
 
 #include "common.glsl"
 #include "dequant_transform.glsl"
@@ -79,8 +79,8 @@ uvec2 packS16x4(ivec4 values)
 void processDD(uint payloadIndex)
 {
     residuals[payloadIndex] = packS16x4(dequantInverseTransformDD(
-        unpackS16x4(coefficients[payloadIndex]), unpackS16x4(stepWidths[temporalSignal].group0),
-        unpackS16x4(offsets[temporalSignal].group0), scalingMode));
+        unpackS16x4(coefficients[payloadIndex]), unpackS16x4(stepWidths[pc.temporalSignal].group0),
+        unpackS16x4(offsets[pc.temporalSignal].group0), pc.scalingMode));
 }
 
 ivec4 dequantInverseTransformDDSGroup(uint payloadIndex, uvec2 packedStepWidths, uvec2 packedOffsets)
@@ -91,28 +91,28 @@ ivec4 dequantInverseTransformDDSGroup(uint payloadIndex, uvec2 packedStepWidths,
 
 void processDDS(uint payloadIndex)
 {
-    const ivec4 group0 = dequantInverseTransformDDSGroup(payloadIndex, stepWidths[temporalSignal].group0,
-                                                         offsets[temporalSignal].group0);
+    const ivec4 group0 = dequantInverseTransformDDSGroup(
+        payloadIndex, stepWidths[pc.temporalSignal].group0, offsets[pc.temporalSignal].group0);
     const ivec4 group1 = dequantInverseTransformDDSGroup(
-        payloadIndex + 1, stepWidths[temporalSignal].group1, offsets[temporalSignal].group1);
+        payloadIndex + 1, stepWidths[pc.temporalSignal].group1, offsets[pc.temporalSignal].group1);
     const ivec4 group2 = dequantInverseTransformDDSGroup(
-        payloadIndex + 2, stepWidths[temporalSignal].group2, offsets[temporalSignal].group2);
+        payloadIndex + 2, stepWidths[pc.temporalSignal].group2, offsets[pc.temporalSignal].group2);
     const ivec4 group3 = dequantInverseTransformDDSGroup(
-        payloadIndex + 3, stepWidths[temporalSignal].group3, offsets[temporalSignal].group3);
+        payloadIndex + 3, stepWidths[pc.temporalSignal].group3, offsets[pc.temporalSignal].group3);
 
     // Transpose the first-pass groups so each second pass receives one transform component from
     // every group. Values remain signed 32-bit because DDS does not saturate between its passes.
     ivec4 output0 =
-        inverseTransformDDSSecondPass(ivec4(group0.x, group1.x, group2.x, group3.x), scalingMode);
+        inverseTransformDDSSecondPass(ivec4(group0.x, group1.x, group2.x, group3.x), pc.scalingMode);
     ivec4 output1 =
-        inverseTransformDDSSecondPass(ivec4(group0.y, group1.y, group2.y, group3.y), scalingMode);
+        inverseTransformDDSSecondPass(ivec4(group0.y, group1.y, group2.y, group3.y), pc.scalingMode);
     ivec4 output2 =
-        inverseTransformDDSSecondPass(ivec4(group0.z, group1.z, group2.z, group3.z), scalingMode);
+        inverseTransformDDSSecondPass(ivec4(group0.z, group1.z, group2.z, group3.z), pc.scalingMode);
     ivec4 output3 =
-        inverseTransformDDSSecondPass(ivec4(group0.w, group1.w, group2.w, group3.w), scalingMode);
+        inverseTransformDDSSecondPass(ivec4(group0.w, group1.w, group2.w, group3.w), pc.scalingMode);
 
-    if (deblockEnabled != 0u) {
-        deblockDDS(output0, output1, output2, output3, deblockCorner, deblockSide);
+    if (pc.deblockEnabled != 0u) {
+        deblockDDS(output0, output1, output2, output3, pc.deblockCorner, pc.deblockSide);
     }
 
     residuals[payloadIndex] = packS16x4(output0);
@@ -124,14 +124,14 @@ void processDDS(uint payloadIndex)
 void main()
 {
     const uint transformUnit = gl_GlobalInvocationID.x;
-    if (transformUnit >= transformUnitCount) {
+    if (transformUnit >= pc.transformUnitCount) {
         return;
     }
 
-    const uint payloadVectorsPerTransformUnit = layerCount >> 2;
+    const uint payloadVectorsPerTransformUnit = pc.layerCount >> 2;
     const uint payloadIndex = transformUnit * payloadVectorsPerTransformUnit;
 
-    if (layerCount == kDequantTransformDDLayerCount) {
+    if (pc.layerCount == kDequantTransformDDLayerCount) {
         processDD(payloadIndex);
     } else {
         processDDS(payloadIndex);

@@ -1,4 +1,4 @@
-/* Copyright (c) V-Nova International Limited 2022-2025. All rights reserved.
+/* Copyright (c) V-Nova International Limited 2025-2026. All rights reserved.
  * This software is licensed under the BSD-3-Clause-Clear License by V-Nova Limited.
  * No patent licenses are granted under this license. For enquiries about patent licenses,
  * please contact legal@v-nova.com.
@@ -11,3 +11,13 @@
  * licensor of the software ONLY UNDER the BSD-3-Clause-Clear license (not the compatible license).
  * ANY ONWARD DISTRIBUTION, WHETHER STAND-ALONE OR AS PART OF ANY OTHER PROJECT, REMAINS SUBJECT TO
  * THE EXCLUSION OF PATENT LICENSES PROVISION OF THE BSD-3-CLAUSE-CLEAR LICENSE. */
+
+// Fused planar YUV420 input conversion, 2D upscale and rgba8 image output.
+
+#version 450
+
+layout(rgba8, set = 0, binding = 1) uniform restrict writeonly image2D dstImage;
+
+const int outputBitDepth = 8;
+#include "convert_out_fixed_quantization.glsl"
+#include "upscale_to_rgba_common.glsl"

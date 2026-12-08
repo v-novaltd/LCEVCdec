@@ -42,6 +42,12 @@ if (VN_SDK_TRACING_SYSTEM_SINK)
         lcevc_dec_utility PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../common/include"
                                   "${PROJECT_BINARY_DIR}/generated")
     target_link_libraries(lcevc_dec_utility PUBLIC perfetto::perfetto)
+    target_link_libraries(lcevc_dec_utility PRIVATE lcevc_dec::common)
+    if (VN_SDK_API_LAYER)
+        target_link_libraries(lcevc_dec_utility PRIVATE lcevc_dec::api)
+        target_include_directories(lcevc_dec_utility PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../api/src")
+        target_compile_definitions(lcevc_dec_utility PRIVATE VN_PERFETTO_API_BRIDGE=1)
+    endif ()
     if (ANDROID)
         # Perfetto's Android SDK backend calls __android_log_print.
         target_link_libraries(lcevc_dec_utility PUBLIC log)

@@ -81,10 +81,14 @@ typedef struct DiagnosticState
 
 } DiagnosticState;
 
+#if !VN_SDK_FEATURE(MINIMUM_LIB_SIZE) || !defined(__cplusplus)
 extern DiagnosticState* ldcDiagnosticsState;
+#endif
 
 //
+#if !VN_SDK_FEATURE(MINIMUM_LIB_SIZE)
 static inline void* ldcDiagnosticsStateGet(void) { return ldcDiagnosticsState; }
+#endif
 
 // Common site used for all scoped TraceEnds
 extern const LdcDiagSite ldcDiagnosticsTraceScopedEndSite;

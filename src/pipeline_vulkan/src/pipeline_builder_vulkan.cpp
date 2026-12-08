@@ -32,8 +32,10 @@ static const ConfigMemberMap<PipelineConfigVulkan> kConfigMemberMap = {
     {"will_render", makeBinding(&PipelineConfigVulkan::willRender)},
     {"vulkan_contexts", makeBinding(&PipelineConfigVulkan::contexts)},
     {"vulkan_device", makeBinding(&PipelineConfigVulkan::device)},
+#if !VN_SDK_FEATURE(MINIMUM_LIB_SIZE)
     {"vulkan_validation", makeBinding(&PipelineConfigVulkan::validation)},
     {"vulkan_timestamps", makeBinding(&PipelineConfigVulkan::timestampsLimit)},
+#endif
 };
 
 PipelineBuilderVulkan::PipelineBuilderVulkan(LdcMemoryAllocator* allocator)

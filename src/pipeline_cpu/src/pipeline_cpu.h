@@ -61,8 +61,6 @@ public:
     LdcReturnCode storeAccelBuffer(pipeline::PictureBase* picture, const LdpPictureDesc& desc,
                                    LdpAccelBuffer* accelBuffer) override;
 
-    //    LdppDitherGlobal* globalDitherBuffer() override { return &m_dither; }
-
     // Buffer allocation
     pipeline::BufferBase* allocateBuffer(uint32_t requiredSize, pipeline::BufferUsage usage) override;
     void releaseBuffer(pipeline::BufferBase* buffer) override;

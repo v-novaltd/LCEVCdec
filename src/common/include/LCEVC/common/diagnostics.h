@@ -209,7 +209,11 @@ void ldcDiagnosticsInitialize(void* parentState);
  *
  * Useful for passing shared diagnostics state into other components.
  */
+#if VN_SDK_FEATURE(MINIMUM_LIB_SIZE)
+void* ldcDiagnosticsStateGet(void);
+#else
 static inline void* ldcDiagnosticsStateGet(void);
+#endif
 
 /*! Release diagnostics.
  *

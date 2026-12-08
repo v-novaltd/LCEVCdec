@@ -23,30 +23,45 @@ layout(local_size_x_id = SPECID_LOCAL_SIZE_X, local_size_y_id = SPECID_LOCAL_SIZ
 
 #include "convert_out_common.glsl"
 
+// This shader supports multiple output depths selected at dispatch.
+// Compute these once per invocation for both rows and the sharpening samples.
+int outputShift;
+int outputBias;
+int outputMax;
+
+int toOutputValue(int value) { return clamp((value + outputBias) >> outputShift, 0, outputMax); }
+
+int clampOutput(int value) { return clamp(value, 0, outputMax); }
+
 void writeRow(int packedX, int py)
 {
     uvec2 outputValues;
     if (sharpen) {
         const int px = packedX << 1;
-        outputValues = uvec2(sharpenPixel(px, py, shift), sharpenPixel(px + 1, py, shift));
+        outputValues = uvec2(sharpenPixel(px, py), sharpenPixel(px + 1, py));
     } else {
-        const ivec2 values = loadInternalPair(packedX, py, containerStrideIn, containerOffsetIn,
-                                              containerStrideTemporal0, containerOffsetTemporal0);
-        outputValues = fromInternalTo16bit(values, shift);
+        const ivec2 values = loadInternalPair(packedX, py, pc.containerStrideIn, pc.containerOffsetIn,
+                                              pc.containerStrideTemporal0, pc.containerOffsetTemporal0);
+        outputValues = uvec2(clamp((values + outputBias) >> outputShift, 0, outputMax));
     }
-    dst.samples[uint(containerOffsetOut + py * containerStrideOut + packedX)] = pack16bit(outputValues);
+    dst.samples[uint(pc.containerOffsetOut + py * pc.containerStrideOut + packedX)] =
+        pack16bit(outputValues);
 }
 
 void main()
 {
     const int packedX = int(gl_GlobalInvocationID.x);
     const int y = int(gl_GlobalInvocationID.y) << 1;
-    if ((packedX << 1) >= width || y >= height) {
+    if ((packedX << 1) >= pc.width || y >= pc.height) {
         return;
     }
 
+    const int bitDepth = pc.bitDepth;
+    outputShift = 15 - bitDepth;
+    outputBias = 0x4000 + (1 << outputShift) / 2;
+    outputMax = (1 << bitDepth) - 1;
     writeRow(packedX, y);
-    if (y + 1 < height) {
+    if (y + 1 < pc.height) {
         writeRow(packedX, y + 1);
     }
 }

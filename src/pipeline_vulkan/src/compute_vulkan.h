@@ -46,6 +46,7 @@ struct VulkanConvertInArgs;
 struct PushConstantsConversion;
 struct VulkanConvertOutArgs;
 struct VulkanUpscaleArgs;
+struct VulkanUpscaleToRgbaArgs;
 
 struct VulkanDequantTransformArgs
 {
@@ -78,6 +79,7 @@ struct SpecValue
 enum class ComputeLayoutId : uint8_t
 {
     Upscale,
+    UpscaleToRgba,
     Apply,
     Conversion,
     ConvertOutImage,
@@ -91,6 +93,22 @@ enum class ComputePipelineId : uint8_t
     Upscale1DPA1,
     Upscale2DPA0,
     Upscale2DPA2,
+    UpscaleToRgba8From8PA0,
+    UpscaleToRgba8From8PA2,
+    UpscaleToRgba8From10PA0,
+    UpscaleToRgba8From10PA2,
+    UpscaleToRgba10From8PA0,
+    UpscaleToRgba10From8PA2,
+    UpscaleToRgba10From10PA0,
+    UpscaleToRgba10From10PA2,
+    UpscaleToRgba8From8PA0Temporal,
+    UpscaleToRgba8From8PA2Temporal,
+    UpscaleToRgba8From10PA0Temporal,
+    UpscaleToRgba8From10PA2Temporal,
+    UpscaleToRgba10From8PA0Temporal,
+    UpscaleToRgba10From8PA2Temporal,
+    UpscaleToRgba10From10PA0Temporal,
+    UpscaleToRgba10From10PA2Temporal,
     ApplyDd,
     ApplyDds,
     ApplyDdRaster,
@@ -194,14 +212,16 @@ public:
     // Upscale one internal planar i16 plane into a prepared destination.
     bool upscale(const LdeKernel* kernel, const VulkanUpscaleArgs* params, uint8_t plane);
 
+    static bool supportsUpscaleToRgba(const PictureVulkan& src, const PictureVulkan& dst, uint8_t bitDepth);
+    // 2D upscale from prepared planar 8/10-bit YUV420 to RGBA image, without any apply.
+    bool upscaleToRgba(const LdeKernel* kernel, const VulkanUpscaleToRgbaArgs* params);
+
     bool dequantTransform(VulkanDequantTransformArgs* params);
 
     bool applyCommon(VulkanApplyCommonArgs* params);
     bool applyTile(VulkanApplyTileArgs* params);
 
     bool convertOut(VulkanConvertOutArgs* params);
-
-    bool updateConfig(uint8_t loq, const LdpPictureDesc& desc);
 
     uint32_t frameContextCount() const { return static_cast<uint32_t>(m_frameContexts.size()); }
     VulkanFrameContext* acquireFrameContext(FrameVulkan* frame);
@@ -242,8 +262,8 @@ private:
     {
         return pipelineLayout(id).pipelineLayout.get();
     }
-    ComputePipeline& pipeline(ComputePipelineId id) { return m_pipelines[toIndex(id)]; }
-    const ComputePipeline& pipeline(ComputePipelineId id) const { return m_pipelines[toIndex(id)]; }
+    const ComputePipeline* getOrCreatePipeline(ComputePipelineId id);
+    bool bindPipeline(VulkanFrameContext& context, ComputePipelineId id, VkDescriptorSet descriptorSet);
 
     static bool unbindInternalPictureBuffer(PictureVulkan* picture);
     static bool prepareInternalPictureBuffer(PictureVulkan* picture, const LdpPictureDesc& desc);
@@ -259,8 +279,6 @@ private:
                                     BufferVulkan* residuals, VkDescriptorSet descriptorSet);
 
     BackendVulkan& m_backend;
-
-    std::array<LdpPictureDesc, LOQMaxCount> m_previousDesc{};
 
     // Layouts precede pipelines and frame contexts so C++ destroys their dependants first.
     std::array<ComputePipelineLayout, toIndex(ComputeLayoutId::Count)> m_pipelineLayouts{};

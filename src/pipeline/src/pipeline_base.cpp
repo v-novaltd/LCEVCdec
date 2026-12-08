@@ -498,10 +498,11 @@ LdcReturnCode PipelineBase::skip(uint64_t timestamp)
     return LdcReturnCodeSuccess;
 }
 
-// Flush any frames  at or before timestamp into processing state
+// Flush any frames at or before timestamp into processing state
 LdcReturnCode PipelineBase::flush(uint64_t timestamp)
 {
     const uint64_t fromTimestamp = m_flushLimit;
+    const bool fullFlush = timestamp == kInvalidTimestamp;
 
     VNLogDebug("flush: ts:%" PRIx64 " %p", timestamp);
 
@@ -530,6 +531,24 @@ LdcReturnCode PipelineBase::flush(uint64_t timestamp)
 
     startReadyFrames();
     unblockFlushedFrames(fromTimestamp);
+    if (fullFlush) {
+        // Tasks may still be using temporal storage, including tasks on frames
+        // already in the done index. Finish them before resetting the history.
+        for (uint32_t i = 0; i < m_allocatedFrames.size(); ++i) {
+            FrameBase* frame = m_allocatedFrames[i];
+            if (frame->taskGroup()->pool) {
+                frame->waitForTasks();
+            }
+        }
+        resetTemporalBuffers();
+        m_temporalBufferValid = false;
+        m_lastGoodTimestamp = kInvalidTimestamp;
+        m_previousTimestamp = kInvalidTimestamp;
+        for (bool& empty : m_temporalPlaneEmpty) {
+            empty = true;
+        }
+        releaseFlushedFrames();
+    }
     return LdcReturnCodeSuccess;
 }
 
@@ -827,6 +846,15 @@ void PipelineBase::startReadyFrames()
             frame->setPassthrough();
         }
 
+        // A missing enhancement packet breaks temporal history. Only a temporal refresh can
+        // restore it; snapshot the state so later frames cannot change in-flight tasks' behavior.
+        if (frame->isPassthrough()) {
+            m_temporalBufferValid = false;
+        } else if (frame->config.temporalRefresh) {
+            m_temporalBufferValid = true;
+        }
+        frame->temporalBufferValid = m_temporalBufferValid;
+
         // Unblock frames if they are skipped or flushed
         if (isSkipped(frame)) {
             frame->unblockForSkip();
@@ -953,6 +981,22 @@ void PipelineBase::releaseFlushedFrames()
 
 //// Temporal
 //
+void PipelineBase::resetTemporalBuffers()
+{
+    for (uint32_t i = 0; TemporalBufferBase* buffer = getTemporalBuffer(i); ++i) {
+        assert(buffer->frame == nullptr);
+        TemporalBufferDesc desc = buffer->desc;
+        desc.timestamp = kInvalidTimestamp;
+        desc.clear = true;
+        if (desc.width && desc.height) {
+            buffer->update(desc);
+        } else {
+            buffer->desc.timestamp = kInvalidTimestamp;
+        }
+        buffer->temporalBufferEmpty = true;
+    }
+}
+
 // Look through all temporal buffers, looking for one that matches the given frame and plane's requirements
 //
 // The frame<->temporal buffer search loops are where individual frame tasks can interact with

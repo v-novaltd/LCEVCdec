@@ -33,8 +33,12 @@
 #include <LCEVC/utility/raw_writer.h>
 #include <LCEVC/utility/timestamp.h>
 
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
+#include <thread>
 
 using namespace lcevc_dec::utility;
 
@@ -50,6 +54,7 @@ struct Config
     bool hardwareBase{false};
     bool readBinLinearly = false;
     bool simulatePadding{false};
+    double inputFps{0}; // Zero leaves input admission unpaced
     // Outputs
     std::string outputRawFile;
     std::string outputBaseRawFile;
@@ -67,7 +72,7 @@ struct Config
     std::string configurationJson;
     bool verbose{false};
     bool render{false};
-    uint32_t repeat{1};
+    int64_t repeat{1};
 };
 
 struct Stats
@@ -137,6 +142,8 @@ int setupConfig(int argc, char** argv, Config& cfgOut)
                  cfgOut.readBinLinearly, "Use this to measure LCEVC Decode performance. If true, then .bin+.yuv streams are decoded in presentation order (rather than decode order, as with encapsulated files)");
     app.add_flag("--simulate-padding", cfgOut.simulatePadding,
                  "Pad input stride rounded to the next power of 2 of the surface width");
+    app.add_option("--input-fps", cfgOut.inputFps,
+                   "Pace new base frames at this rate (0 disables pacing; default: 0)");
     // Output
     app.add_option("-o,--output", cfgOut.outputRawFile, "Output file, RAW");
     app.add_option("--output-base", cfgOut.outputBaseRawFile, "Output base file, RAW");
@@ -167,6 +174,14 @@ int setupConfig(int argc, char** argv, Config& cfgOut)
     }
 
     // Validate
+    if (cfgOut.repeat < -1 || cfgOut.repeat > std::numeric_limits<uint32_t>::max()) {
+        fmt::print("repeat must be -1 or a non-negative 32-bit count\n");
+        return EXIT_FAILURE;
+    }
+    if (!std::isfinite(cfgOut.inputFps) || cfgOut.inputFps < 0) {
+        fmt::print("input-fps must be finite and non-negative\n");
+        return EXIT_FAILURE;
+    }
     if (cfgOut.simulatePadding && !cfgOut.baseExternal && !cfgOut.outputExternalPlanes) {
         fmt::print("base-external or output-external-planes must be enabled when using "
                    "simulate-padding\n");
@@ -349,7 +364,7 @@ static bool receiveDecodedPicture(LCEVC_DecoderHandle decoder, Stats& stats, Has
         if (outputRaw && outputRaw->layout().format() != LCEVC_ColorFormat_Unknown &&
             !outputRaw->layout().isSame(PictureLayout(desc))) {
             // Change of picture layout - close current output, and bump 'part' in file name
-            outputRaw.release();
+            outputRaw.reset();
             part++;
             const std::string partName(makePartName(outputRawFile, part));
             outputRaw = createRawWriter(PictureLayout(desc).makeRawFilename(partName));
@@ -482,6 +497,8 @@ static int decode(const Config& cfg)
     bool synchronized = false;
 
     bool windowSet = false;
+    const auto inputStart = std::chrono::steady_clock::now();
+    uint64_t inputFrameIndex = 0;
 
     // Frame loop - consume data from base, keep going whilst there is unread data, or pending decodes
     while (true) {
@@ -509,6 +526,15 @@ static int decode(const Config& cfg)
         }
 
         if (baseDecoder->hasImage() && isNull(basePicture)) {
+            if (cfg.inputFps > 0) {
+                // Absolute deadlines avoid adding decode/copy time to each frame interval.
+                // Pace each new picture once; retries and draining keep their existing behaviour.
+                const auto deadline =
+                    inputStart +
+                    std::chrono::duration<double>(static_cast<double>(inputFrameIndex) / cfg.inputFps);
+                std::this_thread::sleep_until(deadline);
+                ++inputFrameIndex;
+            }
             BaseDecoder::Data baseImage;
             baseDecoder->getImage(baseImage);
             if (cfg.baseExternal) {
@@ -633,10 +659,14 @@ int main(int argc, char** argv)
 #endif
 
     int result = EXIT_SUCCESS;
-    for (uint32_t r = 0; r < cfg.repeat; ++r) {
+    int64_t remaining = cfg.repeat;
+    while (remaining != 0) {
         if (int ret = decode(cfg); ret != EXIT_SUCCESS) {
             result = ret;
             break;
+        }
+        if (remaining > 0) {
+            --remaining;
         }
     }
 #if VN_SDK_FEATURE(TRACING_SYSTEM_SINK)

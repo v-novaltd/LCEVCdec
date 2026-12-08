@@ -17,6 +17,8 @@
 #include "backend_vulkan.h"
 #include "buffer_vulkan.h"
 #include "buffer_vulkan_vma.h"
+#include "from_base.h"
+#include "picture_vulkan.h"
 
 #include <LCEVC/common/log.h>
 #include <LCEVC/common/threads.hpp>
@@ -143,6 +145,7 @@ bool VulkanFrameContext::DescriptorSets::init(VkDevice device, const DescriptorS
         DescriptorSetSpec{ComputeLayoutId::Conversion, &conversionTo},
         DescriptorSetSpec{ComputeLayoutId::Conversion, &conversionFrom},
         DescriptorSetSpec{ComputeLayoutId::ConvertOutImage, &conversionFromImage},
+        DescriptorSetSpec{ComputeLayoutId::UpscaleToRgba, &upscaleToRgba},
         DescriptorSetSpec{ComputeLayoutId::Apply, &apply[LOQ0]},
         DescriptorSetSpec{ComputeLayoutId::Apply, &apply[LOQ1]},
         DescriptorSetSpec{ComputeLayoutId::DequantTransform, &dequantTransform},
@@ -214,6 +217,7 @@ void VulkanFrameContext::DescriptorSets::reset()
     conversionTo = VK_NULL_HANDLE;
     conversionFrom = VK_NULL_HANDLE;
     conversionFromImage = VK_NULL_HANDLE;
+    upscaleToRgba = VK_NULL_HANDLE;
     dequantTransform = VK_NULL_HANDLE;
 }
 
@@ -266,6 +270,12 @@ bool VulkanFrameContext::end(VkQueue computeQueue)
         return false;
     }
 
+    if (m_temporalPicture) {
+        // Later frames record in submission order and can use this state while the GPU is still busy.
+        m_temporalPicture->temporalBufferState = m_temporalBufferState;
+        m_temporalPicture = nullptr;
+    }
+
     m_computePipeline = nullptr;
     m_computePipelineLayout = nullptr;
 
@@ -281,6 +291,7 @@ void VulkanFrameContext::abort()
     m_computePipeline = nullptr;
     m_computePipelineLayout = nullptr;
     m_eventPrev = m_eventPrevAtBegin;
+    m_temporalPicture = nullptr;
 }
 
 void VulkanFrameContext::bind(const ComputePipelineLayout* computePipelineLayout,
@@ -375,6 +386,46 @@ void VulkanFrameContext::setEvent()
 {
     vkCmdSetEvent(m_commandBuffer, m_event, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
     m_eventPrev = m_event;
+}
+
+void VulkanFrameContext::prepareTemporalHistory(PictureVulkan& picture, bool refresh)
+{
+    auto* buffer = fromPipeline(picture.buffer);
+    if (!buffer || buffer->getVkBuffer() == VK_NULL_HANDLE) {
+        return;
+    }
+
+    // History is shared by all frame contexts on the compute queue.
+    VkBufferMemoryBarrier history{};
+    history.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+    history.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    history.dstAccessMask =
+        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+    history.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    history.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    history.buffer = buffer->getVkBuffer();
+    history.size = VK_WHOLE_SIZE;
+    constexpr auto stages = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+    vkCmdPipelineBarrier(m_commandBuffer, stages, stages, 0, 0, nullptr, 1, &history, 0, nullptr);
+
+    const auto state = temporalBufferState(picture);
+    if (state == TemporalBufferState::NeedsClear ||
+        (refresh && state == TemporalBufferState::ContainsResiduals)) {
+        buffer->clearCmd(m_commandBuffer);
+        setTemporalBufferState(picture, TemporalBufferState::Empty);
+    }
+}
+
+TemporalBufferState VulkanFrameContext::temporalBufferState(const PictureVulkan& picture) const
+{
+    return m_temporalPicture == &picture ? m_temporalBufferState : picture.temporalBufferState;
+}
+
+void VulkanFrameContext::setTemporalBufferState(PictureVulkan& picture, TemporalBufferState state)
+{
+    assert(!m_temporalPicture || m_temporalPicture == &picture);
+    m_temporalPicture = &picture;
+    m_temporalBufferState = state;
 }
 
 void VulkanFrameContext::insertComputeBarrier(const char* label)

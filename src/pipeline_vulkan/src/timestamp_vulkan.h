@@ -15,6 +15,7 @@
 #ifndef VN_LCEVC_PIPELINE_VULKAN_TIMESTAMP_VULKAN_H
 #define VN_LCEVC_PIPELINE_VULKAN_TIMESTAMP_VULKAN_H
 
+#include <LCEVC/build_config.h>
 #include <vulkan/vulkan.h>
 //
 #include <cstddef>
@@ -22,6 +23,20 @@
 
 namespace lcevc_dec::pipeline_vulkan {
 
+#if VN_SDK_FEATURE(MINIMUM_LIB_SIZE)
+// GPU timing is diagnostic only; inline no-ops also let the compiler discard labels.
+class TimestampVulkan
+{
+public:
+    TimestampVulkan() = default;
+    TimestampVulkan(VkDevice, VkPhysicalDevice, VkInstance, size_t, VkTimeDomainEXT) {}
+    void reset(VkCommandBuffer) {}
+    void begin(VkCommandBuffer, VkPipelineStageFlagBits, const char*) {}
+    void end(VkCommandBuffer, VkPipelineStageFlagBits, const char*) {}
+    void event(VkCommandBuffer, VkPipelineStageFlagBits, const char*) {}
+    void report() const {}
+};
+#else
 class TimestampVulkan
 {
 public:
@@ -85,6 +100,8 @@ private:
     VkTimeDomainEXT m_timeDomain{VK_TIME_DOMAIN_DEVICE_EXT};
     PFN_vkGetCalibratedTimestampsEXT m_getCalibratedTimestamps{nullptr};
 };
+
+#endif // VN_SDK_FEATURE(MINIMUM_LIB_SIZE)
 
 } // namespace lcevc_dec::pipeline_vulkan
 

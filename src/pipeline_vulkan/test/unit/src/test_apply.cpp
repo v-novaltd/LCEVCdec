@@ -449,11 +449,9 @@ protected:
     {
         m_allocator = ldcMemoryAllocatorMalloc();
 
-        auto* pipelineBuilder = new PipelineBuilderVulkan(m_allocator);
-        ASSERT_TRUE(pipelineBuilder);
-        EventSink* eventSink = nullptr;
-        m_pipeline = pipelineBuilder->finish(eventSink);
-        delete pipelineBuilder;
+        PipelineBuilderVulkan pipelineBuilder(m_allocator);
+        ASSERT_TRUE(pipelineBuilder.configure("vulkan_contexts", int32_t{2}));
+        m_pipeline = pipelineBuilder.finish(nullptr);
 
         m_vulkanPipeline = static_cast<PipelineVulkan*>(m_pipeline.get());
         if (!m_vulkanPipeline) {
@@ -707,4 +705,84 @@ TEST_F(MultiTileApplyFixture, TemporalMergedMatchesSequential)
 
     m_vulkanPipeline->freePicture(seqPic);
     m_vulkanPipeline->freePicture(mergedPic);
+}
+
+TEST_F(MultiTileApplyFixture, AbortedRefreshLeavesHistoryForNextRefresh)
+{
+    auto& backend = m_vulkanPipeline->backend();
+    auto& compute = backend.compute();
+    auto& temporal = *m_vulkanPipeline->m_temporalPicture;
+    LdpPictureDesc desc{};
+    ldpDefaultPictureDesc(&desc, LdpColorFormatI420_16_LE, kWidth, kHeight);
+    ASSERT_TRUE(temporal.setDescAndBind(desc, BufferUsageOut));
+    auto* buffer = static_cast<BufferVulkan*>(temporal.buffer);
+    const std::vector<uint8_t> residuals(buffer->size(), 0x12);
+    buffer->copyIn(0, residuals.data(), buffer->size());
+
+    auto* context = compute.acquireFrameContext(nullptr);
+    ASSERT_TRUE(compute.beginCompute(context));
+    context->prepareTemporalHistory(temporal, true);
+    EXPECT_EQ(context->temporalBufferState(temporal), TemporalBufferState::Empty);
+    context->abort();
+    EXPECT_EQ(temporal.temporalBufferState, TemporalBufferState::ContainsResiduals);
+
+    std::vector<uint8_t> readback(buffer->size());
+    buffer->copyOut(readback.data(), 0, buffer->size());
+    EXPECT_EQ(readback, residuals);
+
+    ASSERT_TRUE(compute.beginCompute(context));
+    context->prepareTemporalHistory(temporal, true);
+    ASSERT_TRUE(compute.endCompute(context));
+    EXPECT_EQ(temporal.temporalBufferState, TemporalBufferState::Empty);
+    m_vulkanPipeline->addCompletionContext(context);
+    m_vulkanPipeline->waitCompletionContextIdle();
+    buffer->copyOut(readback.data(), 0, buffer->size());
+    EXPECT_EQ(readback, std::vector<uint8_t>(readback.size(), 0));
+}
+
+TEST_F(MultiTileApplyFixture, TemporalBufferGrowthWaitsForPreviousSubmission)
+{
+    auto& backend = m_vulkanPipeline->backend();
+    auto& compute = backend.compute();
+    auto& temporal = *m_vulkanPipeline->m_temporalPicture;
+    auto* previous = compute.acquireFrameContext(nullptr);
+    auto* next = compute.acquireFrameContext(nullptr);
+    VulkanApplyCommonArgs args{};
+    args.chroma = CT420;
+    args.planeWidth = kWidth;
+    args.planeHeight = kHeight;
+    args.temporalPicture = &temporal;
+    args.context = previous;
+    ASSERT_TRUE(compute.beginCompute(previous));
+    ASSERT_TRUE(previous->prepareCommandBuffer(LOQ0, mergedBufferSize({&m_cmdBuf1})));
+    ASSERT_TRUE(backend.applyCommon(&args));
+
+    VulkanApplyTileArgs tile{};
+    tile.planeWidth = kWidth;
+    tile.planeHeight = kHeight;
+    tile.bufferGpu = m_cmdBuf1;
+    tile.temporalPicture = &temporal;
+    tile.context = previous;
+    ASSERT_TRUE(backend.applyTile(&tile));
+    ASSERT_TRUE(compute.endCompute(previous));
+    EXPECT_EQ(temporal.temporalBufferState, TemporalBufferState::ContainsResiduals);
+
+    args.planeWidth *= 2;
+    args.context = next;
+    ASSERT_TRUE(compute.beginCompute(next));
+    ASSERT_TRUE(next->prepareCommandBuffer(LOQ0, mergedBufferSize({&m_cmdBuf1})));
+    ASSERT_TRUE(backend.applyCommon(&args));
+    EXPECT_EQ(vkGetFenceStatus(backend.getDevice(), previous->getFence()), VK_SUCCESS);
+    EXPECT_EQ(temporal.layout.width, args.planeWidth);
+    EXPECT_EQ(next->temporalBufferState(temporal), TemporalBufferState::Empty);
+    next->abort();
+    EXPECT_EQ(temporal.temporalBufferState, TemporalBufferState::NeedsClear);
+
+    ASSERT_TRUE(compute.beginCompute(next));
+    ASSERT_TRUE(backend.applyCommon(&args));
+    ASSERT_TRUE(compute.endCompute(next));
+    EXPECT_EQ(temporal.temporalBufferState, TemporalBufferState::Empty);
+    m_vulkanPipeline->addCompletionContext(previous);
+    m_vulkanPipeline->addCompletionContext(next);
+    m_vulkanPipeline->waitCompletionContextIdle();
 }

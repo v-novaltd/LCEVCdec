@@ -72,6 +72,8 @@ list(
     "${CMAKE_CURRENT_BINARY_DIR}/src/hpp/render_fragment.h"
     "${CMAKE_CURRENT_BINARY_DIR}/src/hpp/render_vertex.h"
     "${CMAKE_CURRENT_BINARY_DIR}/src/hpp/upscale_1d.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/src/hpp/upscale_to_rgba8.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/src/hpp/upscale_to_rgba10.h"
     "${CMAKE_CURRENT_BINARY_DIR}/src/hpp/upscale_2d.h")
 
 list(APPEND INTERFACES "include/LCEVC/pipeline_vulkan/create_pipeline.h")
@@ -82,7 +84,9 @@ set(SHADER_INPUT_FILES
     ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/apply.comp
     ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/common.glsl
     ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/convert_out_common.glsl
+    ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/convert_out_fixed_quantization.glsl
     ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/convert_out_image_common.glsl
+    ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/convert_out_rgb_common.glsl
     ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/convert_in.comp
     ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/convert_out_nv12.comp
     ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/convert_out_p010.comp
@@ -100,6 +104,10 @@ set(SHADER_INPUT_FILES
     ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/render_vertex.vert
     ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/upscale_constants.glsl
     ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/upscale_1d.comp
+    ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/upscale_to_rgba_common.glsl
+    ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/upscale_to_rgba_workgroup.h
+    ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/upscale_to_rgba8.comp
+    ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/upscale_to_rgba10.comp
     ${CMAKE_CURRENT_LIST_DIR}/src/shaders/src/upscale_2d.comp)
 
 set(SHADER_OUTPUT_FILES
@@ -119,4 +127,6 @@ set(SHADER_OUTPUT_FILES
     ${CMAKE_CURRENT_BINARY_DIR}/src/hpp/render_fragment.h
     ${CMAKE_CURRENT_BINARY_DIR}/src/hpp/render_vertex.h
     "${CMAKE_CURRENT_BINARY_DIR}/src/hpp/upscale_1d.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/src/hpp/upscale_to_rgba8.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/src/hpp/upscale_to_rgba10.h"
     "${CMAKE_CURRENT_BINARY_DIR}/src/hpp/upscale_2d.h")

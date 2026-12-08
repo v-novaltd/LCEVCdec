@@ -214,6 +214,8 @@ if __name__ == "__main__":
     shaders = [
         "src/upscale_1d.comp",
         "src/upscale_2d.comp",
+        "src/upscale_to_rgba8.comp",
+        "src/upscale_to_rgba10.comp",
         "src/apply.comp",
         "src/convert_in.comp",
         "src/convert_out_nv12.comp",

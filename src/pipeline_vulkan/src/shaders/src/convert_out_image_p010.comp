@@ -24,6 +24,8 @@ layout(local_size_x_id = SPECID_LOCAL_SIZE_X, local_size_y_id = SPECID_LOCAL_SIZ
 layout(r16, set = 0, binding = 1) uniform restrict writeonly image2D dstY;
 layout(rg16, set = 0, binding = 2) uniform restrict writeonly image2D dstUV;
 
+const int outputBitDepth = 10;
+#include "convert_out_fixed_quantization.glsl"
 #include "convert_out_image_common.glsl"
 
 void main()
@@ -33,24 +35,24 @@ void main()
     const int x = cx << 1;
     const int y = cy << 1;
 
-    if (x >= width || y >= height) {
+    if (x >= pc.width || y >= pc.height) {
         return;
     }
 
-    const ivec2 y0 = loadInternalPair(cx, y, containerStrideY, containerOffsetY,
-                                      containerStrideTemporalY, containerOffsetTemporalY);
-    const ivec2 y1 = loadInternalPair(cx, y + 1, containerStrideY, containerOffsetY,
-                                      containerStrideTemporalY, containerOffsetTemporalY);
-    imageStore(dstY, ivec2(x, y), vec4(internalToUnorm(y0.x, 5, 1023), 0.0, 0.0, 1.0));
-    imageStore(dstY, ivec2(x + 1, y), vec4(internalToUnorm(y0.y, 5, 1023), 0.0, 0.0, 1.0));
-    imageStore(dstY, ivec2(x, y + 1), vec4(internalToUnorm(y1.x, 5, 1023), 0.0, 0.0, 1.0));
-    imageStore(dstY, ivec2(x + 1, y + 1), vec4(internalToUnorm(y1.y, 5, 1023), 0.0, 0.0, 1.0));
+    const ivec2 y0 = loadInternalPair(cx, y, pc.containerStrideY, pc.containerOffsetY,
+                                      pc.containerStrideTemporalY, pc.containerOffsetTemporalY);
+    const ivec2 y1 = loadInternalPair(cx, y + 1, pc.containerStrideY, pc.containerOffsetY,
+                                      pc.containerStrideTemporalY, pc.containerOffsetTemporalY);
+    imageStore(dstY, ivec2(x, y), vec4(internalToUnorm(y0.x), 0.0, 0.0, 1.0));
+    imageStore(dstY, ivec2(x + 1, y), vec4(internalToUnorm(y0.y), 0.0, 0.0, 1.0));
+    imageStore(dstY, ivec2(x, y + 1), vec4(internalToUnorm(y1.x), 0.0, 0.0, 1.0));
+    imageStore(dstY, ivec2(x + 1, y + 1), vec4(internalToUnorm(y1.y), 0.0, 0.0, 1.0));
 
-    const float u = internalToUnorm(loadInternalValue(cx, cy, containerStrideU, containerOffsetU,
-                                                      containerStrideTemporalU, containerOffsetTemporalU),
-                                    5, 1023);
-    const float v = internalToUnorm(loadInternalValue(cx, cy, containerStrideV, containerOffsetV,
-                                                      containerStrideTemporalV, containerOffsetTemporalV),
-                                    5, 1023);
+    const float u =
+        internalToUnorm(loadInternalValue(cx, cy, pc.containerStrideU, pc.containerOffsetU,
+                                          pc.containerStrideTemporalU, pc.containerOffsetTemporalU));
+    const float v =
+        internalToUnorm(loadInternalValue(cx, cy, pc.containerStrideV, pc.containerOffsetV,
+                                          pc.containerStrideTemporalV, pc.containerOffsetTemporalV));
     imageStore(dstUV, ivec2(cx, cy), vec4(u, v, 0.0, 1.0));
 }

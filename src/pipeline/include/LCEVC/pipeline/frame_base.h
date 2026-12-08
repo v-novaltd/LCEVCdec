@@ -90,6 +90,15 @@ public:
     void setPassthrough() { m_passthrough = true; }
     bool isPassthrough() const { return m_passthrough; }
 
+    // Snapshot of pipeline history validity for this frame's asynchronous tasks.
+    bool temporalBufferValid{false};
+
+    bool shouldAddTemporal(bool hasTemporalResiduals) const
+    {
+        return hasTemporalResiduals && temporalBufferValid && globalConfig &&
+               globalConfig->temporalEnabled && !isPassthrough();
+    }
+
     //
     bool hasGoodConfig() const { return globalConfig && globalConfig->initialized; }
 

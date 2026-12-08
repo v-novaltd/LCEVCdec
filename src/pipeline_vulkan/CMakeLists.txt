@@ -61,7 +61,15 @@ if (VN_SDK_MINIMUM_LIB_SIZE)
     list(APPEND LINK_LIBRARIES ZLIB::ZLIB)
 endif ()
 
-if (VN_SDK_EXECUTABLES AND NOT ANDROID)
+if (VN_SDK_MINIMUM_LIB_SIZE
+    AND VN_SDK_EXECUTABLES
+    AND NOT ANDROID)
+    message(WARNING "Vulkan desktop rendering via GLFW is disabled with VN_SDK_MINIMUM_LIB_SIZE")
+endif ()
+
+if (VN_SDK_EXECUTABLES
+    AND NOT ANDROID
+    AND NOT VN_SDK_MINIMUM_LIB_SIZE)
     find_package(glfw3 REQUIRED)
 endif ()
 
@@ -73,7 +81,9 @@ if (VN_SDK_UNIT_TESTS)
     lcevc_set_properties(lcevc_dec_pipeline_vulkan_static)
 
     target_compile_definitions(lcevc_dec_pipeline_vulkan_static PRIVATE VNEnablePipelineAPIExport)
-    if (VN_SDK_EXECUTABLES AND NOT ANDROID)
+    if (VN_SDK_EXECUTABLES
+        AND NOT ANDROID
+        AND NOT VN_SDK_MINIMUM_LIB_SIZE)
         target_compile_definitions(lcevc_dec_pipeline_vulkan_static PRIVATE GLFW_STATIC)
         target_compile_definitions(lcevc_dec_pipeline_vulkan_static PRIVATE VN_SDK_EXECUTABLES)
         target_link_libraries(lcevc_dec_pipeline_vulkan_static PRIVATE glfw)
@@ -101,7 +111,9 @@ lcevc_set_properties(lcevc_dec_pipeline_vulkan)
 set_target_properties(lcevc_dec_pipeline_vulkan PROPERTIES SOVERSION ${PIPELINE_VULKAN_VERSION})
 
 target_compile_definitions(lcevc_dec_pipeline_vulkan PRIVATE VNEnablePipelineAPIExport)
-if (VN_SDK_EXECUTABLES AND NOT ANDROID)
+if (VN_SDK_EXECUTABLES
+    AND NOT ANDROID
+    AND NOT VN_SDK_MINIMUM_LIB_SIZE)
     target_compile_definitions(lcevc_dec_pipeline_vulkan PRIVATE GLFW_STATIC)
     target_compile_definitions(lcevc_dec_pipeline_vulkan PRIVATE VN_SDK_EXECUTABLES)
     target_link_libraries(lcevc_dec_pipeline_vulkan PRIVATE glfw)

@@ -48,7 +48,7 @@ layout(push_constant) uniform consts {
     uint blocksInRowMagic; // ceil(2^32 / blocksInRow); 0 means blocksInRow == 1
     uint dds;
     uint rasterOrder;
-};
+} pc;
 // clang-format on
 
 const uint ADD = 0;
@@ -65,17 +65,17 @@ void applyTu(uint firstContainerInTu, uint firstResidual, uint operation, uint t
 {
     for (uint j = 0; j < tuWidth; ++j) {
         for (uint i = 0; i < (tuWidth >> 1); ++i) {
-            const uint containerIndex = firstContainerInTu + i + j * containerStride;
-            const uint residualPairIndex = commandOffset + residualOffset + (firstResidual >> 1) +
-                                           applyCounter * tuWidth * (tuWidth >> 1) + i +
-                                           j * (tuWidth >> 1);
+            const uint containerIndex = firstContainerInTu + i + j * pc.containerStride;
+            const uint residualPairIndex =
+                pc.commandOffset + pc.residualOffset + (firstResidual >> 1) +
+                applyCounter * tuWidth * (tuWidth >> 1) + i + j * (tuWidth >> 1);
 
-            if (containerIndex >= containerOffset + containerStride * srcHeight) {
+            if (containerIndex >= pc.containerOffset + pc.containerStride * pc.srcHeight) {
                 return;
             }
 
             ivec2 pixelPair = ivec2(SATURATION);
-            if (saturate != 1) {
+            if (pc.saturate != 1) {
                 ivec2 residualPair;
                 if (operation == ADD || operation == SET) {
                     residualPair = unpack16bitInternals(cmd.samples[residualPairIndex]);
@@ -103,7 +103,7 @@ void processSubBlock(uint bitmaskMost, uint bitmaskLeast, uint operation,
                      uint startingContainerInSubBlock, uint blockX, uint blockY, uint subBlockIdx,
                      uint tu, uint tuWidth, uint tusInBlockWidth)
 {
-    const uint containerWidth = (srcWidth + 1) >> 1;
+    const uint containerWidth = (pc.srcWidth + 1) >> 1;
     for (uint i = 0; i < 64; ++i) {
         const uint bitIndex = 31 - (i & 31u); // same as 31 - (i % 32)
         const uint bitSelector = 1u << bitIndex;
@@ -113,12 +113,12 @@ void processSubBlock(uint bitmaskMost, uint bitmaskLeast, uint operation,
         const uint iy = i / tusInBlockWidth;
         const uint x = blockX * 16 + ix * (tuWidth >> 1);
         const uint y = blockY * 32 + subBlockIdx * 8 + iy * tuWidth;
-        if (x >= containerWidth || y >= srcHeight) {
+        if (x >= containerWidth || y >= pc.srcHeight) {
             continue;
         }
 
         const uint index =
-            startingContainerInSubBlock + ix * (tuWidth >> 1) + iy * tuWidth * containerStride;
+            startingContainerInSubBlock + ix * (tuWidth >> 1) + iy * tuWidth * pc.containerStride;
         if ((currentBitmask & bitSelector) != 0u) {
             switch (operation) {
                 case ADD: applyTu(index, tu, ADD, tuWidth); break;
@@ -134,31 +134,31 @@ void processSubBlock(uint bitmaskMost, uint bitmaskLeast, uint operation,
 void processBlock(const uint bitmask[8], uint operation, uint block, uint tu, uint tuWidth)
 {
     const uint pixelsInBlockLength = 32;
-    const uint tusInBlockWidth = (dds != 0u) ? 8 : 16;
-    const uint width = (tileWidth != 0) ? tileWidth : srcWidth;
+    const uint tusInBlockWidth = (pc.dds != 0u) ? 8 : 16;
+    const uint width = (pc.tileWidth != 0) ? pc.tileWidth : pc.srcWidth;
     const uint blocksInRow = (width + (pixelsInBlockLength - 1u)) / pixelsInBlockLength;
     // Recover blockY = block / blocksInRow via a 32x32->64 multiply by the
     // CPU-supplied reciprocal, avoiding an integer divide. blocksInRowMagic == 0
     // is the sentinel for blocksInRow == 1 (the magic 2^32 wouldn't fit in u32).
     uint blockX;
     uint blockY;
-    if (blocksInRowMagic != 0u) {
+    if (pc.blocksInRowMagic != 0u) {
         uint hi;
         uint lo;
-        umulExtended(block, blocksInRowMagic, hi, lo);
+        umulExtended(block, pc.blocksInRowMagic, hi, lo);
         blockY = hi;
         blockX = block - blockY * blocksInRow;
     } else {
         blockY = block;
         blockX = 0u;
     }
-    const uint firstContainerInBLock = containerOffset + (tileX >> 1) +
-                                       blockX * (pixelsInBlockLength >> 1) + tileY * containerStride +
-                                       blockY * containerStride * pixelsInBlockLength;
+    const uint firstContainerInBLock =
+        pc.containerOffset + (pc.tileX >> 1) + blockX * (pixelsInBlockLength >> 1) +
+        pc.tileY * pc.containerStride + blockY * pc.containerStride * pixelsInBlockLength;
 
-    for (int i = 0; i < ((dds != 0u) ? 1 : 4); ++i) {
+    for (int i = 0; i < ((pc.dds != 0u) ? 1 : 4); ++i) {
         processSubBlock(bitmask[2 * i], bitmask[2 * i + 1], operation,
-                        firstContainerInBLock + i * 8 * containerStride, blockX, blockY, uint(i),
+                        firstContainerInBLock + i * 8 * pc.containerStride, blockX, blockY, uint(i),
                         tu, tuWidth, tusInBlockWidth);
     }
 }
@@ -168,7 +168,7 @@ void processRaster(const uint bitmask[8], uint operation, uint block, uint tu, u
     // containerWidth is the logical image width in uint32 units (no stride padding).
     // TU indices from the decoder are laid out using the image width, so the
     // coordinate mapping must use containerWidth rather than containerStride.
-    const uint containerWidth = (srcWidth + 1) >> 1;
+    const uint containerWidth = (pc.srcWidth + 1) >> 1;
     const uint containersInRaster = (256 >> 1) * tuWidth;
     const uint containerStartIndex = block * containersInRaster;
     const uint step = tuWidth >> 1;
@@ -182,9 +182,9 @@ void processRaster(const uint bitmask[8], uint operation, uint block, uint tu, u
         const uint bitIndex = 31 - (i & 31u); // same as 31 - (i % 32)
         const uint bitSelector = 1u << bitIndex;
         if ((bitmask[segment] & bitSelector) != 0u && x + step <= containerWidth &&
-            y * tuWidth + tuWidth <= srcHeight) {
+            y * tuWidth + tuWidth <= pc.srcHeight) {
             // Memory address uses containerStride (includes any row padding).
-            const uint index = containerOffset + x + y * tuWidth * containerStride;
+            const uint index = pc.containerOffset + x + y * tuWidth * pc.containerStride;
             applyTu(index, tu, ADD, tuWidth);
         }
         x += step;
@@ -198,13 +198,13 @@ void processRaster(const uint bitmask[8], uint operation, uint block, uint tu, u
 
 void main()
 {
-    if (gl_GlobalInvocationID.x >= commandCount) {
+    if (gl_GlobalInvocationID.x >= pc.commandCount) {
         return;
     }
 
     const uint CMDSIZE = 10; // 64 bit command + four 64 bit bitmasks
-    const uint tuWidth = (dds != 0u) ? 4 : 2;
-    const uint commandIndex = uint(commandOffset) + gl_GlobalInvocationID.x * CMDSIZE;
+    const uint tuWidth = (pc.dds != 0u) ? 4 : 2;
+    const uint commandIndex = uint(pc.commandOffset) + gl_GlobalInvocationID.x * CMDSIZE;
     const ivec4 command = ivec4(cmd.samples[commandIndex], cmd.samples[commandIndex + 1],
                                 cmd.samples[commandIndex + 2], cmd.samples[commandIndex + 3]);
 
@@ -219,14 +219,14 @@ void main()
     uint bitmask[8];
     bitmask[1] = command.z;
     bitmask[0] = command.w;
-    if (dds == 0u || rasterOrder != 0u) { // when in raster order, we make use of all 4 bitmasks for DDS
+    if (pc.dds == 0u || pc.rasterOrder != 0u) { // when in raster order, we make use of all 4 bitmasks for DDS
         const int map[] = {3, 2, 5, 4, 7, 6};
         for (int i = 0; i < 6; ++i) {
             bitmask[map[i]] = cmd.samples[commandIndex + 4 + i];
         }
     }
 
-    if (rasterOrder != 0u) {
+    if (pc.rasterOrder != 0u) {
         // temporal off - not tiled
         processRaster(bitmask, operation, block, tu, tuWidth);
     } else {

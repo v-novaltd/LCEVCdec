@@ -735,26 +735,43 @@ uint8_t expectedRgba8(float value)
     return static_cast<uint8_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f));
 }
 
-std::array<uint8_t, 4> expectedYuvToRgba(uint8_t y, uint8_t u, uint8_t v)
+struct RgbaConversionParams
 {
-    const float yf = static_cast<float>(y) / 255.0f;
-    const float uf = (static_cast<float>(u) / 255.0f) - 0.5f;
-    const float vf = (static_cast<float>(v) / 255.0f) - 0.5f;
+    LdeChroma chroma;
+    LdpMatrixCoefficients matrix;
+    LdpColorRange range;
+    float kr; // Luma weights of the matrix the conversion is expected to use
+    float kb;
+    const char* name;
+};
 
-    return {expectedRgba8(yf + 1.403f * vf), expectedRgba8(yf - 0.344f * uf - 0.714f * vf),
-            expectedRgba8(yf + 1.770f * uf), 255};
+std::array<uint8_t, 4> expectedYuvToRgba(uint8_t y, uint8_t u, uint8_t v, const RgbaConversionParams& params)
+{
+    const bool fullRange = params.range == LdpColorRangeFull;
+    const float yf = fullRange ? static_cast<float>(y) / 255.0f : (static_cast<float>(y) - 16.0f) / 219.0f;
+    const float chromaScale = fullRange ? 255.0f : 224.0f;
+    const float uf = (static_cast<float>(u) - 128.0f) / chromaScale;
+    const float vf = (static_cast<float>(v) - 128.0f) / chromaScale;
+    const float kr = params.kr;
+    const float kb = params.kb;
+    const float kg = 1.0f - kr - kb;
+
+    return {expectedRgba8(yf + 2.0f * (1.0f - kr) * vf),
+            expectedRgba8(yf - (2.0f * kb * (1.0f - kb) * uf + 2.0f * kr * (1.0f - kr) * vf) / kg),
+            expectedRgba8(yf + 2.0f * (1.0f - kb) * uf), 255};
 }
 
 } // namespace
 
-class PipelineVulkanConversionAhbTest : public testing::TestWithParam<LdeChroma>
+class PipelineVulkanConversionAhbTest : public testing::TestWithParam<RgbaConversionParams>
 {};
 
 TEST_P(PipelineVulkanConversionAhbTest, ConvertOutRgba8Image)
 {
     constexpr uint32_t kWidth = 8;
     constexpr uint32_t kHeight = 8;
-    const LdeChroma chroma = GetParam();
+    const RgbaConversionParams& params = GetParam();
+    const LdeChroma chroma = params.chroma;
 
     LdpColorFormat srcFormat{};
     uint32_t chromaWidthShift{};
@@ -851,6 +868,8 @@ TEST_P(PipelineVulkanConversionAhbTest, ConvertOutRgba8Image)
     args.bitDepth = 8;
     args.chroma = chroma;
     args.context = frameContext;
+    args.matrixCoefficients = params.matrix;
+    args.colorRange = params.range;
     EXPECT_TRUE(vulkanPipeline->backend().convertOut(&args));
 
     EXPECT_TRUE(compute.endCompute(frameContext));
@@ -871,7 +890,7 @@ TEST_P(PipelineVulkanConversionAhbTest, ConvertOutRgba8Image)
             const uint32_t chromaY = y >> chromaHeightShift;
             const auto expected =
                 expectedYuvToRgba(yValues[y * kWidth + x], uValues[chromaY * chromaWidth + chromaX],
-                                  vValues[chromaY * chromaWidth + chromaX]);
+                                  vValues[chromaY * chromaWidth + chromaX], params);
             const uint8_t* actual = pixels + (y * lockedDesc.stride + x) * 4;
             for (uint32_t c = 0; c < 4; ++c) {
                 EXPECT_LE(std::abs(static_cast<int>(actual[c]) - static_cast<int>(expected[c])), 1)
@@ -888,16 +907,23 @@ TEST_P(PipelineVulkanConversionAhbTest, ConvertOutRgba8Image)
     AHardwareBuffer_release(ahb);
 }
 
-INSTANTIATE_TEST_SUITE_P(ChromaFormats, PipelineVulkanConversionAhbTest,
-                         testing::Values(LdeChroma::CT420, LdeChroma::CT422, LdeChroma::CT444),
-                         [](const testing::TestParamInfo<LdeChroma>& info) {
-                             switch (info.param) {
-                                 case LdeChroma::CT420: return "420";
-                                 case LdeChroma::CT422: return "422";
-                                 case LdeChroma::CT444: return "444";
-                                 default: return "Unknown";
-                             }
-                         });
+// An unspecified matrix on this small picture is expected to convert as BT.601, and an unknown
+// range as limited.
+INSTANTIATE_TEST_SUITE_P(
+    ChromaAndColorFormats, PipelineVulkanConversionAhbTest,
+    testing::Values(RgbaConversionParams{LdeChroma::CT420, LdpMatrixCoefficientsUnspecified,
+                                         LdpColorRangeUnknown, 0.299f, 0.114f, "420_Unspecified"},
+                    RgbaConversionParams{LdeChroma::CT422, LdpMatrixCoefficientsUnspecified,
+                                         LdpColorRangeUnknown, 0.299f, 0.114f, "422_Unspecified"},
+                    RgbaConversionParams{LdeChroma::CT444, LdpMatrixCoefficientsUnspecified,
+                                         LdpColorRangeUnknown, 0.299f, 0.114f, "444_Unspecified"},
+                    RgbaConversionParams{LdeChroma::CT420, LdpMatrixCoefficientsBT709,
+                                         LdpColorRangeLimited, 0.2126f, 0.0722f, "420_BT709_Limited"},
+                    RgbaConversionParams{LdeChroma::CT420, LdpMatrixCoefficientsBT709,
+                                         LdpColorRangeFull, 0.2126f, 0.0722f, "420_BT709_Full"},
+                    RgbaConversionParams{LdeChroma::CT444, LdpMatrixCoefficientsBT2020_NCL,
+                                         LdpColorRangeLimited, 0.2627f, 0.0593f, "444_BT2020_Limited"}),
+    [](const testing::TestParamInfo<RgbaConversionParams>& info) { return info.param.name; });
 
 #endif // VN_OS(ANDROID)
 

@@ -104,7 +104,7 @@ static inline uint32_t ldcRingBufferCapacity(const LdcRingBuffer* ringBuffer);
  */
 static inline uint32_t ldcRingBufferSize(LdcRingBuffer* ringBuffer);
 
-/*! Test if the buffer is empty.`
+/*! Test if the buffer is empty.
  *
  * @param[in] ringBuffer        An initialized ring buffer.
  * @return                      True if the buffer is empty.

@@ -27,6 +27,7 @@ namespace lcevc_dec::pipeline_vulkan {
 
 class PipelineVulkan;
 class PictureVulkan;
+class VulkanFrameContext;
 
 // Map each physical input plane to the logical components it contains.
 std::array<LdpColorComponentMask, kLdpPictureMaxNumPlanes>
@@ -86,6 +87,13 @@ public:
     void freeIntermediatePictures(PipelineVulkan* pipeline);
 
     uint32_t getTotalGpuCommandBufferSize(LdeLOQIndex loq) const;
+
+    // Whether convert out should add the residuals currently in the temporal buffer.
+    bool needsTemporalAdd(const PictureVulkan* temporalPicture,
+                          const VulkanFrameContext* context = nullptr) const;
+
+    bool canFuseYuvUpscaleToRgba(const std::array<uint32_t, LOQEnhancedCount>& commandBufferSizes,
+                                 bool addTemporal, bool highlightResiduals) const;
 
     void setComputeTaskDone(LdcTaskDependency dep) { m_computeTaskDone = dep; }
 

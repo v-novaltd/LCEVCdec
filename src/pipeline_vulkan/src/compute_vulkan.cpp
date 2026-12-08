@@ -34,8 +34,11 @@
 #include "picture_vulkan.h"
 #include "pipeline_vulkan.h"
 #include "shaders/src/specialization_ids.h"
+#include "shaders/src/upscale_to_rgba_workgroup.h"
 #include "upscale_1d.h"
 #include "upscale_2d.h"
+#include "upscale_to_rgba10.h"
+#include "upscale_to_rgba8.h"
 
 #include <LCEVC/build_config.h> // NOLINT(misc-include-cleaner) - needed for VN_SDK_FEATURE in #if
 #include <LCEVC/common/limit.h>
@@ -71,6 +74,29 @@ struct PushConstantsUpscale
     uint32_t containerOffsetBase;
 };
 
+struct PushConstantsUpscaleToRgba
+{
+    int32_t kernel[4];
+    uint32_t srcWidth;
+    uint32_t srcHeight;
+    uint32_t containerStrideY;
+    uint32_t containerOffsetY;
+    uint32_t containerStrideU;
+    uint32_t containerOffsetU;
+    uint32_t containerStrideV;
+    uint32_t containerOffsetV;
+    float lumaOffset;
+    float lumaScale;
+    float chromaOffset;
+    float chromaScale;
+    float crToR;
+    float cbToG;
+    float crToG;
+    float cbToB;
+    uint32_t containerStrideTemporalY;
+    uint32_t containerOffsetTemporalY;
+};
+
 struct PushConstantsApply
 {
     uint32_t srcWidth;
@@ -102,10 +128,10 @@ struct PushConstantsConversion
     uint32_t containerOffsetOut;
     uint32_t containerStrideV;
     uint32_t containerOffsetV;
-    uint32_t shift;           // 5 for 10bit, 3 for 12bit, and 1 for 14bit
+    uint32_t bitDepth;        // Sample depth for variable-depth conversion
     uint32_t sharpenStrength; // 0 disables sharpening, otherwise U16 strength
     uint32_t nv21Swap;        // non-zero -> swap U/V order during semiplanar input conversion
-    // Note: generic RGBA convert_out_image_*.comp shaders alias `shift` and
+    // Note: generic RGBA convert_out_image_*.comp shaders alias `bitDepth` and
     // `sharpenStrength` as chromaWidthShift / chromaHeightShift. Fixed-4:2:0 image shaders
     // do not read those fields, and no image-output shader reads `nv21Swap`.
     //
@@ -121,11 +147,21 @@ struct PushConstantsConversion
     uint32_t containerOffsetU;
     uint32_t containerStrideUVOut;
     uint32_t containerOffsetUVOut;
+    // Y'CbCr to R'G'B' for RGB image output, see setColorConversion().
+    float lumaOffset;
+    float lumaScale;
+    float chromaOffset;
+    float chromaScale;
+    float crToR;
+    float cbToG;
+    float crToG;
+    float cbToB;
 };
 
-static_assert(sizeof(PushConstantsConversion) == 21 * sizeof(uint32_t));
+static_assert(sizeof(PushConstantsConversion) == 29 * sizeof(uint32_t));
 static_assert(offsetof(PushConstantsConversion, containerStrideTemporal0) == 11 * sizeof(uint32_t));
 static_assert(offsetof(PushConstantsConversion, containerStrideU) == 17 * sizeof(uint32_t));
+static_assert(offsetof(PushConstantsConversion, lumaOffset) == 21 * sizeof(uint32_t));
 
 struct PushConstantsDequantTransform
 {
@@ -140,11 +176,61 @@ struct PushConstantsDequantTransform
 
 namespace {
     constexpr Dimension kConversionWorkgroup{32, 8};
+    constexpr Dimension kUpscaleToRgbaWorkgroup{UPSCALE_TO_RGBA_WORKGROUP_X, UPSCALE_TO_RGBA_WORKGROUP_Y};
+
+    // Sets up the Y'CbCr to R'G'B' conversion for RGB image output from sample values of
+    // `bitDepth` bits. An unspecified matrix is taken to be BT.709 for HD pictures and BT.601
+    // otherwise, and an unknown range to be limited.
+    template <typename Constants>
+    void setColorConversion(Constants& constants, uint32_t width, uint32_t height,
+                            LdpMatrixCoefficients matrixCoefficients, LdpColorRange colorRange,
+                            uint32_t bitDepth)
+    {
+        constexpr float kBT601[2] = {0.299f, 0.114f};
+        constexpr float kBT709[2] = {0.2126f, 0.0722f};
+        constexpr float kBT2020[2] = {0.2627f, 0.0593f};
+
+        // Luma weights Kr and Kb of the matrix.
+        const float* k{};
+        switch (matrixCoefficients) {
+            case LdpMatrixCoefficientsBT709:
+            case LdpMatrixCoefficientsSMPTE240: k = kBT709; break;
+            case LdpMatrixCoefficientsBT2020_NCL:
+            case LdpMatrixCoefficientsBT2020_CL: k = kBT2020; break;
+            case LdpMatrixCoefficientsUSFCC:
+            case LdpMatrixCoefficientsBT470_BG:
+            case LdpMatrixCoefficientsBT601_NTSC: k = kBT601; break;
+            default: k = (width > 1024 || height > 576) ? kBT709 : kBT601; break;
+        }
+        const float kr = k[0];
+        const float kb = k[1];
+        const float kg = 1.0f - kr - kb;
+        constants.crToR = 2.0f * (1.0f - kr);
+        constants.cbToG = 2.0f * kb * (1.0f - kb) / kg;
+        constants.crToG = 2.0f * kr * (1.0f - kr) / kg;
+        constants.cbToB = 2.0f * (1.0f - kb);
+
+        const auto scale = static_cast<float>(1u << (bitDepth - 8));
+        constants.chromaOffset = 128.0f * scale;
+        if (colorRange == LdpColorRangeFull) {
+            const auto maxSampleValue = static_cast<float>((1u << bitDepth) - 1);
+            constants.lumaOffset = 0.0f;
+            constants.lumaScale = 1.0f / maxSampleValue;
+            constants.chromaScale = 1.0f / maxSampleValue;
+        } else {
+            constants.lumaOffset = 16.0f * scale;
+            constants.lumaScale = 1.0f / (219.0f * scale);
+            constants.chromaScale = 1.0f / (224.0f * scale);
+        }
+    }
 
     constexpr std::array<VkDescriptorType, 2> kApplyDescriptorTypes = {
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
     constexpr std::array<VkDescriptorType, 3> kThreeStorageBufferDescriptorTypes = {
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
+    constexpr std::array<VkDescriptorType, 3> kUpscaleToRgbaDescriptorTypes = {
+        VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
     constexpr std::array<VkDescriptorType, 4> kConvertOutImageDescriptorTypes = {
         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
@@ -172,6 +258,8 @@ namespace {
     constexpr std::array kComputeLayoutSpecs = {
         makeLayoutSpec(ComputeLayoutId::Upscale, kThreeStorageBufferDescriptorTypes,
                        sizeof(PushConstantsUpscale)),
+        makeLayoutSpec(ComputeLayoutId::UpscaleToRgba, kUpscaleToRgbaDescriptorTypes,
+                       sizeof(PushConstantsUpscaleToRgba)),
         makeLayoutSpec(ComputeLayoutId::Apply, kApplyDescriptorTypes, sizeof(PushConstantsApply)),
         makeLayoutSpec(ComputeLayoutId::Conversion, kThreeStorageBufferDescriptorTypes,
                        sizeof(PushConstantsConversion)),
@@ -184,7 +272,7 @@ namespace {
 
     struct SpecializationValues
     {
-        std::array<SpecValue, 2> values{};
+        std::array<SpecValue, 3> values{};
         size_t count{};
     };
 
@@ -192,6 +280,11 @@ namespace {
     constexpr SpecializationValues specialization(SpecValue first, SpecValue second)
     {
         return {{{first, second}}, 2};
+    }
+
+    constexpr SpecializationValues specialization(SpecValue first, SpecValue second, SpecValue third)
+    {
+        return {{{first, second, third}}, 3};
     }
 
     struct ComputePipelineSpec
@@ -211,10 +304,17 @@ namespace {
                                                    const char* name, Dimension workgroup, Dimension packing,
                                                    SpecializationValues specValues = {})
     {
-        return {id, layout, shader, shaderSize, name, workgroup, packing, specValues};
+        return {id,
+                layout,
+                shader,
+                shaderSize,
+                VN_SDK_FEATURE(MINIMUM_LIB_SIZE) ? nullptr : name,
+                workgroup,
+                packing,
+                specValues};
     }
 
-    const std::array kComputePipelineSpecs = {
+    constexpr std::array kComputePipelineSpecs = {
         makePipelineSpec(ComputePipelineId::Upscale1DPA0, ComputeLayoutId::Upscale, upscale_1d_spv,
                          sizeof(upscale_1d_spv), "upscale1DPA0", {64, 1}, {2, 1},
                          specialization({SPECID_PA, 0})),
@@ -227,6 +327,70 @@ namespace {
         makePipelineSpec(ComputePipelineId::Upscale2DPA2, ComputeLayoutId::Upscale, upscale_2d_spv,
                          sizeof(upscale_2d_spv), "upscale2DPA2", {16, 8}, {2, 1},
                          specialization({SPECID_PA, 2})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba8From8PA0, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba8_spv, sizeof(upscale_to_rgba8_spv),
+                         "upscaleToRgba8From8PA0", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 1}, {SPECID_PA, 0})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba8From8PA2, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba8_spv, sizeof(upscale_to_rgba8_spv),
+                         "upscaleToRgba8From8PA2", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 1}, {SPECID_PA, 2})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba8From10PA0, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba8_spv, sizeof(upscale_to_rgba8_spv),
+                         "upscaleToRgba8From10PA0", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 0}, {SPECID_PA, 0})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba8From10PA2, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba8_spv, sizeof(upscale_to_rgba8_spv),
+                         "upscaleToRgba8From10PA2", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 0}, {SPECID_PA, 2})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba10From8PA0, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba10_spv, sizeof(upscale_to_rgba10_spv),
+                         "upscaleToRgba10From8PA0", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 1}, {SPECID_PA, 0})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba10From8PA2, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba10_spv, sizeof(upscale_to_rgba10_spv),
+                         "upscaleToRgba10From8PA2", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 1}, {SPECID_PA, 2})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba10From10PA0, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba10_spv, sizeof(upscale_to_rgba10_spv),
+                         "upscaleToRgba10From10PA0", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 0}, {SPECID_PA, 0})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba10From10PA2, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba10_spv, sizeof(upscale_to_rgba10_spv),
+                         "upscaleToRgba10From10PA2", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 0}, {SPECID_PA, 2})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba8From8PA0Temporal, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba8_spv, sizeof(upscale_to_rgba8_spv),
+                         "upscaleToRgba8From8PA0Temporal", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 1}, {SPECID_PA, 0}, {SPECID_ADD_TEMPORAL, 1})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba8From8PA2Temporal, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba8_spv, sizeof(upscale_to_rgba8_spv),
+                         "upscaleToRgba8From8PA2Temporal", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 1}, {SPECID_PA, 2}, {SPECID_ADD_TEMPORAL, 1})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba8From10PA0Temporal, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba8_spv, sizeof(upscale_to_rgba8_spv),
+                         "upscaleToRgba8From10PA0Temporal", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 0}, {SPECID_PA, 0}, {SPECID_ADD_TEMPORAL, 1})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba8From10PA2Temporal, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba8_spv, sizeof(upscale_to_rgba8_spv),
+                         "upscaleToRgba8From10PA2Temporal", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 0}, {SPECID_PA, 2}, {SPECID_ADD_TEMPORAL, 1})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba10From8PA0Temporal, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba10_spv, sizeof(upscale_to_rgba10_spv),
+                         "upscaleToRgba10From8PA0Temporal", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 1}, {SPECID_PA, 0}, {SPECID_ADD_TEMPORAL, 1})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba10From8PA2Temporal, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba10_spv, sizeof(upscale_to_rgba10_spv),
+                         "upscaleToRgba10From8PA2Temporal", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 1}, {SPECID_PA, 2}, {SPECID_ADD_TEMPORAL, 1})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba10From10PA0Temporal, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba10_spv, sizeof(upscale_to_rgba10_spv),
+                         "upscaleToRgba10From10PA0Temporal", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 0}, {SPECID_PA, 0}, {SPECID_ADD_TEMPORAL, 1})),
+        makePipelineSpec(ComputePipelineId::UpscaleToRgba10From10PA2Temporal, ComputeLayoutId::UpscaleToRgba,
+                         upscale_to_rgba10_spv, sizeof(upscale_to_rgba10_spv),
+                         "upscaleToRgba10From10PA2Temporal", kUpscaleToRgbaWorkgroup, {4, 4},
+                         specialization({SPECID_8_BIT, 0}, {SPECID_PA, 2}, {SPECID_ADD_TEMPORAL, 1})),
         makePipelineSpec(ComputePipelineId::ApplyDd, ComputeLayoutId::Apply, apply_spv,
                          sizeof(apply_spv), "applyDd", {64, 1}, {1, 1}),
         makePipelineSpec(ComputePipelineId::ApplyDds, ComputeLayoutId::Apply, apply_spv,
@@ -353,6 +517,16 @@ namespace {
                          {64, 1}, {1, 1}),
     };
     static_assert(kComputePipelineSpecs.size() == toIndex(ComputePipelineId::Count));
+    constexpr bool computePipelineSpecsAreOrdered()
+    {
+        for (size_t index = 0; index < kComputePipelineSpecs.size(); ++index) {
+            if (toIndex(kComputePipelineSpecs[index].id) != index) {
+                return false;
+            }
+        }
+        return true;
+    }
+    static_assert(computePipelineSpecsAreOrdered());
 
     class DescriptorWriter
     {
@@ -746,6 +920,30 @@ bool ComputeVulkan::createComputePipeline(ComputePipeline& computePipeline,
     return true;
 }
 
+const ComputePipeline* ComputeVulkan::getOrCreatePipeline(ComputePipelineId id)
+{
+    const auto index = toIndex(id);
+    const auto& spec = kComputePipelineSpecs[index];
+    auto& pipeline = m_pipelines[index];
+    if (pipeline.pipeline.get() == VK_NULL_HANDLE &&
+        !createComputePipeline(pipeline, pipelineLayout(spec.layout), spec.shader, spec.shaderSize,
+                               spec.name, spec.workgroup, spec.packing,
+                               spec.specialization.values.data(), spec.specialization.count)) {
+        return nullptr;
+    }
+    return &pipeline;
+}
+
+bool ComputeVulkan::bindPipeline(VulkanFrameContext& context, ComputePipelineId id, VkDescriptorSet descriptorSet)
+{
+    const auto* pipeline = getOrCreatePipeline(id);
+    if (pipeline == nullptr) {
+        return false;
+    }
+    context.bind(&pipelineLayout(kComputePipelineSpecs[toIndex(id)].layout), pipeline, descriptorSet);
+    return true;
+}
+
 bool ComputeVulkan::unbindInternalPictureBuffer(PictureVulkan* picture)
 {
     if (picture->buffer == nullptr) {
@@ -844,15 +1042,6 @@ bool ComputeVulkan::updateDequantDescriptorSet(BufferVulkan* coefficients, Buffe
            writer.addBuffer(2, residuals) && writer.update();
 }
 
-bool ComputeVulkan::updateConfig(uint8_t loq, const LdpPictureDesc& desc)
-{
-    if (desc != m_previousDesc[loq]) {
-        m_previousDesc[loq] = desc;
-        return true;
-    }
-    return false;
-}
-
 bool ComputeVulkan::beginCompute(VulkanFrameContext* context)
 {
     return context->begin(m_descriptorSetLayouts);
@@ -871,14 +1060,6 @@ bool ComputeVulkan::init()
             return false;
         }
         m_descriptorSetLayouts[toIndex(spec.id)] = pipelineLayout(spec.id).descriptorSetLayoutInfo();
-    }
-
-    for (const ComputePipelineSpec& spec : kComputePipelineSpecs) {
-        if (!createComputePipeline(pipeline(spec.id), pipelineLayout(spec.layout), spec.shader,
-                                   spec.shaderSize, spec.name, spec.workgroup, spec.packing,
-                                   spec.specialization.values.data(), spec.specialization.count)) {
-            return false;
-        }
     }
 
     // Build free list of frame contexts
@@ -908,26 +1089,52 @@ bool ComputeVulkan::applyCommon(VulkanApplyCommonArgs* params)
         return false;
     }
 
+    // Resolve the pipeline before updating temporal history or recording its clear.
+    ComputePipelineId applyPipelineId{};
+    if (params->transform == TransformDDS) {
+        applyPipelineId =
+            params->tuRasterOrder ? ComputePipelineId::ApplyDdsRaster : ComputePipelineId::ApplyDds;
+    } else {
+        applyPipelineId =
+            params->tuRasterOrder ? ComputePipelineId::ApplyDdRaster : ComputePipelineId::ApplyDd;
+    }
+    const auto* applyPipeline = getOrCreatePipeline(applyPipelineId);
+    if (applyPipeline == nullptr) {
+        return false;
+    }
+
+    auto* context = params->context;
     if (applyTemporal && params->plane == 0) {
+        auto* temporal = params->temporalPicture;
         LdpPictureDesc desc{};
         ldpDefaultPictureDesc(&desc, chromaToColorFormat(params->chroma), params->planeWidth,
                               params->planeHeight);
-        BufferVulkan* previousBuffer = fromPipeline(params->temporalPicture->buffer);
-        const bool needsClear = updateConfig(LOQEnhancedCount, desc) || previousBuffer == nullptr ||
-                                previousBuffer->getVkBuffer() == VK_NULL_HANDLE ||
-                                previousBuffer->size() == 0;
-        if (!prepareInternalPictureBuffer(params->temporalPicture, desc)) {
+        LdpPictureDesc previousDesc{};
+        const auto* previousBuffer = fromPipeline(temporal->buffer);
+        if (previousBuffer) {
+            temporal->getDesc(previousDesc);
+        }
+        const bool rebind = !previousBuffer || previousDesc != desc ||
+                            previousBuffer->getVkBuffer() == VK_NULL_HANDLE ||
+                            previousBuffer->size() == 0;
+        if (rebind && previousBuffer && previousBuffer->getVkBuffer() != VK_NULL_HANDLE &&
+            m_backend.waitQueueIdle(m_backend.getComputeQueue()) != VK_SUCCESS) {
+            VNLogError("apply: failed to wait for previous temporal picture users");
+            return false;
+        }
+        if (rebind) {
+            // A replacement needs a GPU clear even if recording or submission later fails.
+            temporal->temporalBufferState = TemporalBufferState::NeedsClear;
+        }
+        if (!prepareInternalPictureBuffer(temporal, desc)) {
             VNLogError("apply: failed to prepare temporal picture buffer");
             return false;
         }
-        if (needsClear) {
-            BufferVulkan* temporalBuffer = fromPipeline(params->temporalPicture->buffer);
-            temporalBuffer->clearCmd(params->context->m_commandBuffer);
-            params->temporalPicture->temporalBufferEmpty = true;
-        }
+    }
+    if (applyTemporal) {
+        context->prepareTemporalHistory(*params->temporalPicture, params->temporalRefresh);
     }
 
-    VulkanFrameContext* context = params->context;
     const uint8_t loq = params->loq;
 
     // Select per-LOQ command buffer and descriptor set
@@ -944,17 +1151,7 @@ bool ComputeVulkan::applyCommon(VulkanApplyCommonArgs* params)
         return false;
     }
 
-    // Select the specialised apply pipeline based on DDS and raster order
-    ComputePipelineId applyPipelineId{};
-    if (params->transform == TransformDDS) {
-        applyPipelineId =
-            params->tuRasterOrder ? ComputePipelineId::ApplyDdsRaster : ComputePipelineId::ApplyDds;
-    } else {
-        applyPipelineId =
-            params->tuRasterOrder ? ComputePipelineId::ApplyDdRaster : ComputePipelineId::ApplyDd;
-    }
-
-    context->bind(&pipelineLayout(ComputeLayoutId::Apply), &pipeline(applyPipelineId), descriptorSetApply);
+    context->bind(&pipelineLayout(ComputeLayoutId::Apply), applyPipeline, descriptorSetApply);
 
     return true;
 }
@@ -1021,6 +1218,10 @@ bool ComputeVulkan::applyTile(VulkanApplyTileArgs* params)
     // Dispatch shader
     context->dispatch(buffer.commandCount, 1, "apply", 1);
 
+    if (!params->picture) {
+        context->setTemporalBufferState(*params->temporalPicture, TemporalBufferState::ContainsResiduals);
+    }
+
     return true;
 }
 
@@ -1041,9 +1242,10 @@ bool ComputeVulkan::dequantTransform(VulkanDequantTransformArgs* params)
         return false;
     }
 
-    context->bind(&pipelineLayout(ComputeLayoutId::DequantTransform),
-                  &pipeline(ComputePipelineId::DequantTransform),
-                  context->m_descriptorSets.dequantTransform);
+    if (!bindPipeline(*context, ComputePipelineId::DequantTransform,
+                      context->m_descriptorSets.dequantTransform)) {
+        return false;
+    }
 
     const PushConstantsDequantTransform constants = {params->transformUnitCount,
                                                      params->layerCount,
@@ -1095,7 +1297,7 @@ bool ComputeVulkan::convertIn(const VulkanConvertInArgs* params, uint8_t plane)
 
     constants.width = srcPicture->layout.width;
     constants.height = srcPicture->layout.height;
-    constants.shift = 15 - params->bitDepth;
+    constants.bitDepth = params->bitDepth;
     constants.sharpenStrength = 0;
     constants.nv21Swap = (srcFormat == LdpColorFormatNV21_8) ? 1u : 0u;
 
@@ -1108,8 +1310,9 @@ bool ComputeVulkan::convertIn(const VulkanConvertInArgs* params, uint8_t plane)
         is8bit ? (isSemiPlanarNV ? ComputePipelineId::ConversionToInternal8BitNV12
                                  : ComputePipelineId::ConversionToInternal8Bit)
                : ComputePipelineId::ConversionToInternal16Bit;
-    context->bind(&pipelineLayout(ComputeLayoutId::Conversion), &pipeline(pipelineId),
-                  context->m_descriptorSets.conversionTo);
+    if (!bindPipeline(*context, pipelineId, context->m_descriptorSets.conversionTo)) {
+        return false;
+    }
 
     const auto componentMasks = physicalPlaneComponentMasks(srcPicture->layout);
     const LdpColorComponentMask components = componentMasks[plane];
@@ -1165,7 +1368,6 @@ bool ComputeVulkan::convertOut(VulkanConvertOutArgs* params)
     PushConstantsConversion constants{};
     constants.width = srcPicture->layout.width;
     constants.height = srcPicture->layout.height;
-    constants.shift = 15 - params->bitDepth;
     constants.sharpenStrength =
         static_cast<uint32_t>(clampF32(params->sharpenStrength, 0.0f, 1.0f) * 65535.0f);
     setContainerStrides(constants, 0, srcPicture, dstPicture, nullptr);
@@ -1211,7 +1413,7 @@ bool ComputeVulkan::convertOutToImage(VulkanConvertOutArgs* params, PushConstant
     }
 
     // Image-output shaders consume all three source plane stride/offset slots directly.
-    // Generic RGBA shaders additionally alias `shift`/`sharpenStrength` as chroma subsampling
+    // Generic RGBA shaders additionally alias `bitDepth`/`sharpenStrength` as chroma subsampling
     // shifts; fixed-4:2:0 image shaders do not read those fields.
     constants.containerStrideIn = toUint32Units(ldpPictureLayoutRowStride(&srcPicture->layout, 0));
     constants.containerOffsetIn = toUint32Units(ldpPictureLayoutPlaneOffset(&srcPicture->layout, 0));
@@ -1230,9 +1432,11 @@ bool ComputeVulkan::convertOutToImage(VulkanConvertOutArgs* params, PushConstant
         int widthShift{};
         int heightShift{};
         getSubsamplingShifts(params->chroma, widthShift, heightShift);
-        constants.shift = static_cast<uint32_t>(widthShift);
+        constants.bitDepth = static_cast<uint32_t>(widthShift);
         constants.sharpenStrength = static_cast<uint32_t>(heightShift);
     }
+    setColorConversion(constants, constants.width, constants.height, params->matrixCoefficients,
+                       params->colorRange, dstIsRgba10Image ? 10 : 8);
 
     // Temporal-add. One dispatch handles Y/U/V, so the per-plane temporal stride/offset (pairs
     // 0/1/2) are all set here; Non-zero stride enables the add for a plane.
@@ -1287,8 +1491,9 @@ bool ComputeVulkan::convertOutToImage(VulkanConvertOutArgs* params, PushConstant
             convertOutLabel = "convert_out_image_rgba10_420";
         }
     }
-    context->bind(&pipelineLayout(ComputeLayoutId::ConvertOutImage),
-                  &pipeline(convertOutPipelineId), context->m_descriptorSets.conversionFromImage);
+    if (!bindPipeline(*context, convertOutPipelineId, context->m_descriptorSets.conversionFromImage)) {
+        return false;
+    }
 
     vkCmdPushConstants(context->m_commandBuffer, pipelineLayoutHandle(ComputeLayoutId::ConvertOutImage),
                        VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushConstantsConversion), &constants);
@@ -1384,6 +1589,7 @@ bool ComputeVulkan::convertOutToBuffer(VulkanConvertOutArgs* params, PushConstan
                                       : ComputePipelineId::ConversionFromInternalPlanar8Sharpen;
             break;
         case BufferOutputType::Planar16:
+            constants.bitDepth = params->bitDepth;
             regularPipelineId = doAdd ? ComputePipelineId::ConversionFromInternalPlanar16AddTemporal
                                       : ComputePipelineId::ConversionFromInternalPlanar16;
             sharpenPipelineId = doAdd ? ComputePipelineId::ConversionFromInternalPlanar16SharpenAddTemporal
@@ -1403,10 +1609,12 @@ bool ComputeVulkan::convertOutToBuffer(VulkanConvertOutArgs* params, PushConstan
             break;
     }
 
+    if (!bindPipeline(*context, doSharpen ? sharpenPipelineId : regularPipelineId,
+                      context->m_descriptorSets.conversionFrom)) {
+        return false;
+    }
+
     if (isSemiplanar) {
-        context->bind(&pipelineLayout(ComputeLayoutId::Conversion),
-                      &pipeline(doSharpen ? sharpenPipelineId : regularPipelineId),
-                      context->m_descriptorSets.conversionFrom);
         const bool swapChroma = dstFormat == LdpColorFormatNV21_8;
         const uint32_t firstChromaPlane = swapChroma ? 2u : 1u;
         const uint32_t secondChromaPlane = swapChroma ? 1u : 2u;
@@ -1442,13 +1650,10 @@ bool ComputeVulkan::convertOutToBuffer(VulkanConvertOutArgs* params, PushConstan
         static constexpr const char* kLabels[] = {"convert_out_y", "convert_out_u", "convert_out_v"};
         setTemporalStrides(constants, 1, 0, false, 0, nullptr);
         setTemporalStrides(constants, 2, 0, false, 0, nullptr);
-        context->bind(&pipelineLayout(ComputeLayoutId::Conversion),
-                      &pipeline(doSharpen ? sharpenPipelineId : regularPipelineId),
-                      context->m_descriptorSets.conversionFrom);
         for (uint8_t plane = 0; plane < planeCount; ++plane) {
-            if (plane == 1 && doSharpen) {
-                context->bind(&pipelineLayout(ComputeLayoutId::Conversion),
-                              &pipeline(regularPipelineId), context->m_descriptorSets.conversionFrom);
+            if (plane == 1 && doSharpen &&
+                !bindPipeline(*context, regularPipelineId, context->m_descriptorSets.conversionFrom)) {
+                return false;
             }
             constants.width = ldpPictureLayoutPlaneWidth(&srcPicture->layout, plane);
             constants.height = ldpPictureLayoutPlaneHeight(&srcPicture->layout, plane);
@@ -1462,6 +1667,117 @@ bool ComputeVulkan::convertOutToBuffer(VulkanConvertOutArgs* params, PushConstan
     }
 
     context->insertComputeBarrier("barrier_after_convert_out_buffer");
+    return true;
+}
+
+bool ComputeVulkan::supportsUpscaleToRgba(const PictureVulkan& source,
+                                          const PictureVulkan& destination, uint8_t bitDepth)
+{
+    const auto& src = source.layout;
+    const auto& dst = destination.layout;
+    const auto srcFormat = ldpPictureLayoutFormat(&src);
+    const auto dstFormat = ldpPictureLayoutFormat(&dst);
+    if (!((srcFormat == LdpColorFormatI420_8 && bitDepth == 8) ||
+          (srcFormat == LdpColorFormatI420_10_LE && bitDepth == 10)) ||
+        (dstFormat != LdpColorFormatRGBA_8 && dstFormat != LdpColorFormatRGBA_10_2_LE) ||
+        src.width == 0 || src.height == 0 || ((src.width | src.height) & 1) != 0 ||
+        static_cast<uint64_t>(src.width) * 2 != dst.width ||
+        static_cast<uint64_t>(src.height) * 2 != dst.height) {
+        return false;
+    }
+    // The shader addresses each source plane in 32-bit words.
+    for (uint8_t plane = 0; plane < 3; ++plane) {
+        if (((ldpPictureLayoutRowStride(&src, plane) | ldpPictureLayoutPlaneOffset(&src, plane)) & 3) != 0) {
+            return false;
+        }
+    }
+    const auto* srcBuffer = static_cast<const BufferVulkan*>(source.buffer);
+    const auto* dstBuffer = static_cast<const BufferVulkan*>(destination.buffer);
+    return srcBuffer && srcBuffer->getVkBuffer() != VK_NULL_HANDLE && dstBuffer &&
+           dstBuffer->getVkImage() != VK_NULL_HANDLE && dstBuffer->getVkImageView() != VK_NULL_HANDLE;
+}
+
+bool ComputeVulkan::upscaleToRgba(const LdeKernel* kernel, const VulkanUpscaleToRgbaArgs* params)
+{
+    if (!kernel || !params || !params->src || !params->dst || !params->context) {
+        VNLogError("upscaleToRgba: missing kernel, pictures or context");
+        return false;
+    }
+    if (!supportsUpscaleToRgba(*params->src, *params->dst, params->bitDepth)) {
+        VNLogError("upscaleToRgba: unsupported source or destination picture");
+        return false;
+    }
+    const auto& src = params->src->layout;
+    const auto& dst = params->dst->layout;
+    auto* srcBuffer = static_cast<BufferVulkan*>(params->src->buffer);
+    auto* dstBuffer = static_cast<BufferVulkan*>(params->dst->buffer);
+    auto* context = params->context;
+    BufferVulkan* temporalBuffer = srcBuffer;
+    PushConstantsUpscaleToRgba constants{};
+    if (params->temporalLuma) {
+        const auto& temporal = params->temporalLuma->layout;
+        const uint32_t stride = ldpPictureLayoutRowStride(&temporal, 0);
+        const uint32_t offset = ldpPictureLayoutPlaneOffset(&temporal, 0);
+        temporalBuffer = fromPipeline(params->temporalLuma->buffer);
+        if (!temporalBuffer || temporalBuffer->getVkBuffer() == VK_NULL_HANDLE ||
+            ldpPictureLayoutFormat(&temporal) != LdpColorFormatI420_16_LE || temporal.width != dst.width ||
+            temporal.height != dst.height || stride == 0 || ((stride | offset) & 3) != 0) {
+            VNLogError("upscaleToRgba: unsupported temporal luma layout");
+            return false;
+        }
+        constants.containerStrideTemporalY = toUint32Units(stride);
+        constants.containerOffsetTemporalY = toUint32Units(offset);
+    }
+    const VkDescriptorSet descriptorSet = context->m_descriptorSets.upscaleToRgba;
+    DescriptorWriter writer(m_backend.getDevice(), descriptorSet);
+    if (!writer || !writer.addBuffer(0, srcBuffer) ||
+        !writer.addStorageImage(1, dstBuffer->getVkImageView()) ||
+        !writer.addBuffer(2, temporalBuffer) || !writer.update()) {
+        return false;
+    }
+
+    for (uint32_t i = 0; i < 4; ++i) {
+        constants.kernel[i] = ldeKernelGetCoefficient(kernel, i);
+    }
+    constants.srcWidth = src.width;
+    constants.srcHeight = src.height;
+    constants.containerStrideY = toUint32Units(ldpPictureLayoutRowStride(&src, 0));
+    constants.containerOffsetY = toUint32Units(ldpPictureLayoutPlaneOffset(&src, 0));
+    constants.containerStrideU = toUint32Units(ldpPictureLayoutRowStride(&src, 1));
+    constants.containerOffsetU = toUint32Units(ldpPictureLayoutPlaneOffset(&src, 1));
+    constants.containerStrideV = toUint32Units(ldpPictureLayoutRowStride(&src, 2));
+    constants.containerOffsetV = toUint32Units(ldpPictureLayoutPlaneOffset(&src, 2));
+    const bool rgba10 = ldpPictureLayoutFormat(&dst) == LdpColorFormatRGBA_10_2_LE;
+    // Matrix fallback uses the upscaled dimensions, exactly as existing convert-out does.
+    setColorConversion(constants, dst.width, dst.height, params->matrixCoefficients,
+                       params->colorRange, rgba10 ? 10 : 8);
+    static constexpr ComputePipelineId pipelines[2][2][2] = {
+        {{ComputePipelineId::UpscaleToRgba8From8PA0, ComputePipelineId::UpscaleToRgba8From8PA2},
+         {ComputePipelineId::UpscaleToRgba8From10PA0, ComputePipelineId::UpscaleToRgba8From10PA2}},
+        {{ComputePipelineId::UpscaleToRgba10From8PA0, ComputePipelineId::UpscaleToRgba10From8PA2},
+         {ComputePipelineId::UpscaleToRgba10From10PA0, ComputePipelineId::UpscaleToRgba10From10PA2}},
+    };
+    static constexpr ComputePipelineId temporalPipelines[2][2][2] = {
+        {{ComputePipelineId::UpscaleToRgba8From8PA0Temporal, ComputePipelineId::UpscaleToRgba8From8PA2Temporal},
+         {ComputePipelineId::UpscaleToRgba8From10PA0Temporal,
+          ComputePipelineId::UpscaleToRgba8From10PA2Temporal}},
+        {{ComputePipelineId::UpscaleToRgba10From8PA0Temporal, ComputePipelineId::UpscaleToRgba10From8PA2Temporal},
+         {ComputePipelineId::UpscaleToRgba10From10PA0Temporal,
+          ComputePipelineId::UpscaleToRgba10From10PA2Temporal}},
+    };
+    const auto& variants = params->temporalLuma ? temporalPipelines : pipelines;
+    const auto id = variants[rgba10][params->bitDepth == 10][params->pa];
+    BufferVulkan::imageLayoutTransition(context->getCommandBuffer(), dstBuffer->getVkImage(),
+                                        VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0,
+                                        VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                                        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+    if (!bindPipeline(*context, id, descriptorSet)) {
+        return false;
+    }
+    vkCmdPushConstants(context->getCommandBuffer(), pipelineLayoutHandle(ComputeLayoutId::UpscaleToRgba),
+                       VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
+    context->dispatch(dst.width, dst.height, rgba10 ? "upscale_to_rgba10" : "upscale_to_rgba8", 1);
+    context->insertComputeBarrier("barrier_after_upscale_to_rgba");
     return true;
 }
 
@@ -1520,7 +1836,9 @@ bool ComputeVulkan::upscale1D(const LdeKernel* kernel, const VulkanUpscaleArgs* 
 
     const ComputePipelineId pipelineId =
         params->pa ? ComputePipelineId::Upscale1DPA1 : ComputePipelineId::Upscale1DPA0;
-    context->bind(&pipelineLayout(ComputeLayoutId::Upscale), &pipeline(pipelineId), descriptorSet);
+    if (!bindPipeline(*context, pipelineId, descriptorSet)) {
+        return false;
+    }
 
     int widthShift{};
     int heightShift{};
@@ -1557,7 +1875,9 @@ bool ComputeVulkan::upscale2D(const LdeKernel* kernel, const VulkanUpscaleArgs* 
 
     const ComputePipelineId pipelineId =
         params->pa ? ComputePipelineId::Upscale2DPA2 : ComputePipelineId::Upscale2DPA0;
-    context->bind(&pipelineLayout(ComputeLayoutId::Upscale), &pipeline(pipelineId), descriptorSet);
+    if (!bindPipeline(*context, pipelineId, descriptorSet)) {
+        return false;
+    }
 
     int widthShift{};
     int heightShift{};

@@ -22,7 +22,9 @@
 layout(local_size_x_id = SPECID_LOCAL_SIZE_X, local_size_y_id = SPECID_LOCAL_SIZE_Y,
        local_size_z_id = SPECID_LOCAL_SIZE_Z) in;
 
+const int outputBitDepth = 8;
 #include "convert_out_common.glsl"
+#include "convert_out_fixed_quantization.glsl"
 
 void main()
 {
@@ -30,36 +32,38 @@ void main()
     const int blockY = int(gl_GlobalInvocationID.y);
     const int x = blockX << 2;
     const int y = blockY << 1;
-    if (x >= width || y >= height) {
+    if (x >= pc.width || y >= pc.height) {
         return;
     }
 
     uvec4 outputY0;
     uvec4 outputY1;
     if (sharpen) {
-        outputY0 = uvec4(sharpenPixel(x, y, 7), sharpenPixel(x + 1, y, 7),
-                         sharpenPixel(x + 2, y, 7), sharpenPixel(x + 3, y, 7));
-        outputY1 = uvec4(sharpenPixel(x, y + 1, 7), sharpenPixel(x + 1, y + 1, 7),
-                         sharpenPixel(x + 2, y + 1, 7), sharpenPixel(x + 3, y + 1, 7));
+        outputY0 = uvec4(sharpenPixel(x, y), sharpenPixel(x + 1, y), sharpenPixel(x + 2, y),
+                         sharpenPixel(x + 3, y));
+        outputY1 = uvec4(sharpenPixel(x, y + 1), sharpenPixel(x + 1, y + 1),
+                         sharpenPixel(x + 2, y + 1), sharpenPixel(x + 3, y + 1));
     } else {
-        const ivec2 y00 = loadInternalPair(blockX << 1, y, containerStrideIn, containerOffsetIn,
-                                           containerStrideTemporal0, containerOffsetTemporal0);
-        const ivec2 y01 = loadInternalPair((blockX << 1) + 1, y, containerStrideIn, containerOffsetIn,
-                                           containerStrideTemporal0, containerOffsetTemporal0);
-        const ivec2 y10 = loadInternalPair(blockX << 1, y + 1, containerStrideIn, containerOffsetIn,
-                                           containerStrideTemporal0, containerOffsetTemporal0);
-        const ivec2 y11 = loadInternalPair((blockX << 1) + 1, y + 1, containerStrideIn, containerOffsetIn,
-                                           containerStrideTemporal0, containerOffsetTemporal0);
-        outputY0 = fromInternalTo8bit(ivec4(y00, y01));
-        outputY1 = fromInternalTo8bit(ivec4(y10, y11));
+        const ivec2 y00 = loadInternalPair(blockX << 1, y, pc.containerStrideIn, pc.containerOffsetIn,
+                                           pc.containerStrideTemporal0, pc.containerOffsetTemporal0);
+        const ivec2 y01 = loadInternalPair((blockX << 1) + 1, y, pc.containerStrideIn, pc.containerOffsetIn,
+                                           pc.containerStrideTemporal0, pc.containerOffsetTemporal0);
+        const ivec2 y10 = loadInternalPair(blockX << 1, y + 1, pc.containerStrideIn, pc.containerOffsetIn,
+                                           pc.containerStrideTemporal0, pc.containerOffsetTemporal0);
+        const ivec2 y11 =
+            loadInternalPair((blockX << 1) + 1, y + 1, pc.containerStrideIn, pc.containerOffsetIn,
+                             pc.containerStrideTemporal0, pc.containerOffsetTemporal0);
+        outputY0 = toOutputValue(ivec4(y00, y01));
+        outputY1 = toOutputValue(ivec4(y10, y11));
     }
-    dst.samples[uint(containerOffsetOut + y * containerStrideOut + blockX)] = pack8bit(outputY0);
-    dst.samples[uint(containerOffsetOut + (y + 1) * containerStrideOut + blockX)] = pack8bit(outputY1);
+    dst.samples[uint(pc.containerOffsetOut + y * pc.containerStrideOut + blockX)] = pack8bit(outputY0);
+    dst.samples[uint(pc.containerOffsetOut + (y + 1) * pc.containerStrideOut + blockX)] =
+        pack8bit(outputY1);
 
-    const ivec2 u = loadInternalPair(blockX, blockY, containerStrideU, containerOffsetU,
-                                     containerStrideTemporal1, containerOffsetTemporal1);
-    const ivec2 v = loadInternalPair(blockX, blockY, containerStrideV, containerOffsetV,
-                                     containerStrideTemporal2, containerOffsetTemporal2);
-    const uvec4 uv = fromInternalTo8bit(ivec4(u.x, v.x, u.y, v.y));
-    dst.samples[uint(containerOffsetUVOut + blockY * containerStrideUVOut + blockX)] = pack8bit(uv);
+    const ivec2 u = loadInternalPair(blockX, blockY, pc.containerStrideU, pc.containerOffsetU,
+                                     pc.containerStrideTemporal1, pc.containerOffsetTemporal1);
+    const ivec2 v = loadInternalPair(blockX, blockY, pc.containerStrideV, pc.containerOffsetV,
+                                     pc.containerStrideTemporal2, pc.containerOffsetTemporal2);
+    const uvec4 uv = toOutputValue(ivec4(u.x, v.x, u.y, v.y));
+    dst.samples[uint(pc.containerOffsetUVOut + blockY * pc.containerStrideUVOut + blockX)] = pack8bit(uv);
 }

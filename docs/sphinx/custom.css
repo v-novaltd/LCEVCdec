@@ -7,3 +7,19 @@
 .wy-side-nav-search input[type=text]{
     border-color: #d8442c;
 }
+
+/* Scroll the table on screens too narrow for a complete API name. */
+table.docutils {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+table.docutils th,
+table.docutils td {
+    white-space: normal;
+}
+
+table.docutils code {
+    white-space: nowrap;
+}

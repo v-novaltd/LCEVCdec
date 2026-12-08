@@ -30,6 +30,8 @@ namespace lcevc_dec::pipeline_vulkan {
 class BackendVulkan;
 class BufferVulkan;
 class FrameVulkan;
+class PictureVulkan;
+enum class TemporalBufferState;
 
 struct ComputePipelineLayout;
 struct ComputePipeline;
@@ -68,6 +70,10 @@ public:
     void waitEvent();
     void setEvent();
 
+    void prepareTemporalHistory(PictureVulkan& picture, bool refresh);
+    TemporalBufferState temporalBufferState(const PictureVulkan& picture) const;
+    void setTemporalBufferState(PictureVulkan& picture, TemporalBufferState state);
+
     void insertComputeBarrier(const char* label);
 
     void freeTmpCmdBuffers();
@@ -94,6 +100,7 @@ private:
         VkDescriptorSet conversionTo{};
         VkDescriptorSet conversionFrom{};
         VkDescriptorSet conversionFromImage{};
+        VkDescriptorSet upscaleToRgba{};
         VkDescriptorSet dequantTransform{};
     };
 
@@ -113,6 +120,8 @@ private:
     VkEvent m_event{};
     VkEvent m_eventPrev{};
     VkEvent m_eventPrevAtBegin{};
+    PictureVulkan* m_temporalPicture{};
+    TemporalBufferState m_temporalBufferState{};
 
     // Currently bound pipeline and layout
     const ComputePipelineLayout* m_computePipelineLayout{};

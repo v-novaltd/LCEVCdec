@@ -16,6 +16,7 @@ import os
 import shutil
 
 from conan import ConanFile
+from conan.errors import ConanInvalidConfiguration
 from conan.tools.scm import Git
 from conan.tools.files import save
 from conan.tools.cmake import CMake, CMakeToolchain, CMakeDeps, cmake_layout
@@ -39,6 +40,7 @@ class LCEVCDecoderSDK(ConanFile):
         "api_layer": [True, False],
         "json_config": [True, False],
         "tracing": [True, False],
+        "tracing_system_sink": [True, False],
         "base_decoder": ["ffmpeg", "libav", "manual", "none"],
     }
 
@@ -51,6 +53,7 @@ class LCEVCDecoderSDK(ConanFile):
         "api_layer": True,
         "json_config": True,
         "tracing": True,
+        "tracing_system_sink": False,
         "fmt:header_only": True,
         "perfetto:shared": False,
         "perfetto:fPIC": True,
@@ -128,6 +131,14 @@ class LCEVCDecoderSDK(ConanFile):
             self.options['ffmpeg'].with_ssl = False
             self.options['ffmpeg'].with_programs = False
 
+    def validate(self):
+        if self.options.tracing_system_sink:
+            if self.settings.os not in ("Android", "Linux"):
+                raise ConanInvalidConfiguration(
+                    "tracing_system_sink is only available for Android and Linux builds")
+            if not self.options.tracing:
+                raise ConanInvalidConfiguration("tracing_system_sink requires tracing=True")
+
     def requirements(self):
         # Add requirements based on options and settings
         reqs = list()
@@ -158,7 +169,7 @@ class LCEVCDecoderSDK(ConanFile):
                 if self.options.executables:
                     reqs.append('glfw/3.3.8')
 
-        if self.options.tracing and self.settings.os == "Android":
+        if self.options.tracing_system_sink:
             if 'fmt/8.0.1' not in reqs:
                 reqs.append('fmt/8.0.1')
             reqs.append('perfetto/48.1')
@@ -239,8 +250,7 @@ class LCEVCDecoderSDK(ConanFile):
         cmake.variables["VN_SDK_PIPELINE_VULKAN"] = self.options.vulkan
         cmake.variables["VN_SDK_API_LAYER"] = self.options.api_layer
         cmake.variables["VN_SDK_TRACING"] = self.options.tracing
-        cmake.variables["VN_SDK_TRACING_SYSTEM_SINK"] = (
-            self.options.tracing and self.settings.os == "Android")
+        cmake.variables["VN_SDK_TRACING_SYSTEM_SINK"] = self.options.tracing_system_sink
         cmake.variables["VN_CORE_BENCHMARK"] = self.options.benchmark
         cmake.variables["VN_CORE_SIMD"] = self.options.simd
 
@@ -292,9 +302,13 @@ class LCEVCDecoderSDK(ConanFile):
 
         # Utility library
         if (self.options.executables or self.options.unit_tests
-                or (self.options.tracing and self.settings.os == "Android")):
+                or self.options.tracing_system_sink):
             self.cpp_info.components["utility"].libs = ["lcevc_dec_utility"]
             if self.options.shared:
                 self.cpp_info.components["api_utility"].libs = ["lcevc_dec_api_utility"]
-            if self.options.tracing and self.settings.os == "Android":
+            if self.options.tracing_system_sink:
                 self.cpp_info.components["utility"].requires = ["perfetto::perfetto"]
+                if self.options.api_layer:
+                    self.cpp_info.components["utility"].requires.append("api")
+                if not self.options.shared:
+                    self.cpp_info.components["utility"].requires.append("common")

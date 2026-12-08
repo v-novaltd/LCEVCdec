@@ -91,7 +91,6 @@ public:
     const EventDispatcher* eventDispatcher() const { return m_eventDispatcher.get(); }
 
     pipeline::PipelineBuilder* pipelineBuilder();
-    bool isPipelineBuilderValid() { return !!m_pipelineBuilder; }
 
     pipeline::Pipeline* pipeline() const { return m_pipeline.get(); }
     bool isPipelineValid() const { return !!m_pipeline; }

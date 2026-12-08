@@ -23,7 +23,7 @@ layout(push_constant) uniform consts {
     int containerOffsetOut;
     int containerStrideBase;
     int containerOffsetBase;
-};
+} pc;
 // clang-format on
 
 const int ds = 0x2000; // Output pixel range bias

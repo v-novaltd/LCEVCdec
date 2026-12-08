@@ -33,7 +33,6 @@ namespace lcevc_dec::pipeline {
 //
 // Pipeline implementations will expose a factory function along the lines of:
 //
-// std::unique_ptr<PipelineBuilder> createPipelineBuilder();
 //
 // Depending on the pipeline, it may need connections to system objects or resources - these
 // would be pipeline specific parameters to the factory function.

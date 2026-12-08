@@ -41,6 +41,10 @@
 //
 DiagnosticState* ldcDiagnosticsState = NULL;
 
+#if VN_SDK_FEATURE(MINIMUM_LIB_SIZE)
+void* ldcDiagnosticsStateGet(void) { return ldcDiagnosticsState; }
+#endif
+
 // Local diagnostic state if none provided by parent
 static DiagnosticState localState;
 

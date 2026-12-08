@@ -121,12 +121,6 @@ private:
 
     void close();
 
-    AVPixelFormat libavCodecID() const
-    {
-        assert(m_videoDecCtx);
-        return m_videoDecCtx->pix_fmt;
-    }
-
     void copyImage(AVFrame* frame);
     void updateDescription();
 
@@ -1004,7 +998,6 @@ namespace {
         desc.colorRange = lcevcColorRange(ctx.color_range);
         desc.colorPrimaries = lcevcColorPrimaries(ctx.colorspace);
         desc.transferCharacteristics = lcevcColorTransferCharacteristics(ctx.color_trc);
-        // desc.hdrStaticInfo = lcevcHDRStaticInfo(ctx->?);
 
         return desc;
     }

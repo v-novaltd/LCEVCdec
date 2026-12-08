@@ -24,7 +24,7 @@ This repository contains two main libraries, `core` and `api`, as well as a suit
 | VN_SDK_THREADING           | ON      | -                                      | Enable multithreaded decoding                                                                                                                 |
 | VN_SDK_COVERAGE            | OFF     | -                                      | Generate gcov code coverage statistics                                                                                                        |
 | VN_SDK_TRACING             | ON      |                                        | Enable diagnostics tracing via `trace_file` output. Does not depend on Perfetto SDK.                                                          |
-| VN_SDK_TRACING_SYSTEM_SINK | OFF     | perfetto, fmt                          | Sink diagnostics events to Perfetto SDK TrackEvent output for more precise tracing. Currently supports Android only. Requires VN_SDK_TRACING. |
+| VN_SDK_TRACING_SYSTEM_SINK | OFF     | perfetto, fmt                          | Send diagnostics events to the Perfetto system service on Android and Linux. Requires `VN_SDK_TRACING`. |
 | VN_SDK_METRICS             | ON      | -                                      | Configurable metrics recording in Perfetto format - CPU pipeline only                                                                         |
 | VN_SDK_DIAGNOSTICS_ASYNC   | ON      | -                                      | Enable asynchronous output of logging, tracing and metrics - CPU pipeline only                                                                |
 | VN_SDK_MEMORY_DIAGNOSTICS  | OFF     | -                                      | Enable logging events for all memory allocations.                                                                                             |
@@ -178,14 +178,14 @@ cmake --build build
 
 ### Dependencies from Conan
 
-Alternatively, Conan can install the required dependencies instead of APT. This also enables trace events to be sent to the system Perfetto service with the Conan option `--options=tracing=True` and the CMake option `-DVN_SDK_TRACING_SYSTEM_SINK=ON`.
+Alternatively, Conan can install the required dependencies. To enable the Perfetto system sink, install dependencies with `--options=tracing=True --options=tracing_system_sink=True` and configure CMake with `-DVN_SDK_TRACING=ON -DVN_SDK_TRACING_SYSTEM_SINK=ON`.
 
 ```bash
 export ANDROID_NDK=path_to_ndk_install
 conan install -u . --build=missing \
     --profile:build=default --settings:host=os=Android --settings:host=os.api_level=30 --settings:host=arch=armv7 \
     --settings:host=compiler=clang --settings:host=compiler.version=14 --settings:host=compiler.libcxx=c++_static \
-    --options=base_decoder=none --options=vulkan=True --options=tracing=True \
+    --options=base_decoder=none --options=vulkan=True --options=tracing=True --options=tracing_system_sink=True \
     --conf:host=tools.android:ndk_path="$ANDROID_NDK" \
     --install-folder=build
 cmake -S . -B build -G Ninja \

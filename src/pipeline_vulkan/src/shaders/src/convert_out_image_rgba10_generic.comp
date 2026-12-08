@@ -24,6 +24,8 @@ layout(local_size_x_id = SPECID_LOCAL_SIZE_X, local_size_y_id = SPECID_LOCAL_SIZ
 
 layout(rgb10_a2, set = 0, binding = 1) uniform restrict writeonly image2D dstImage;
 
+const int outputBitDepth = 10;
+#include "convert_out_fixed_quantization.glsl"
 #include "convert_out_image_common.glsl"
 
 void main()
@@ -31,15 +33,15 @@ void main()
     const int x = int(gl_GlobalInvocationID.x);
     const int y = int(gl_GlobalInvocationID.y);
 
-    if (x >= width || y >= height) {
+    if (x >= pc.width || y >= pc.height) {
         return;
     }
 
-    const int cx = x >> chromaWidthShift;
-    const int cy = y >> chromaHeightShift;
-    const float yf = internalToUnorm(loadInternalValue(x, y, containerStrideY, containerOffsetY,
-                                                       containerStrideTemporalY, containerOffsetTemporalY),
-                                     5, 1023);
-    const vec2 uv = loadChroma(cx, cy, 5, 1023);
-    imageStore(dstImage, ivec2(x, y), vec4(yuvToRgb601(yf, uv.x, uv.y), 1.0));
+    const int cx = x >> pc.chromaWidthShift;
+    const int cy = y >> pc.chromaHeightShift;
+    const float ySampleValue = float(
+        toOutputValue(loadInternalValue(x, y, pc.containerStrideY, pc.containerOffsetY,
+                                        pc.containerStrideTemporalY, pc.containerOffsetTemporalY)));
+    const vec2 uv = loadChroma(cx, cy);
+    imageStore(dstImage, ivec2(x, y), vec4(yuvToRgb(ySampleValue, uv), 1.0));
 }

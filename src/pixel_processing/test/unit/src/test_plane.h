@@ -1,4 +1,4 @@
-/* Copyright (c) V-Nova International Limited 2025. All rights reserved.
+/* Copyright (c) V-Nova International Limited 2025-2026. All rights reserved.
  * This software is licensed under the BSD-3-Clause-Clear License by V-Nova Limited.
  * No patent licenses are granted under this license. For enquiries about patent licenses,
  * please contact legal@v-nova.com.
@@ -113,18 +113,4 @@ inline std::string hashActiveRegion(TestPlane& plane)
     return hash.hexDigest();
 }
 
-inline void writeBinaryFile(TestPlane& plane, std::string_view filePath)
-{
-    std::ofstream file(filePath.data(), std::ofstream::binary);
-    uint32_t linesRemaining = plane.height;
-    auto pelSize = fixedPointByteSize(plane.fixedPoint);
-    auto writeSize = pelSize * plane.width;
-    uint8_t* pixelPtr = plane.planeDesc.firstSample;
-
-    while (linesRemaining) {
-        file.write(static_cast<char*>(static_cast<void*>(pixelPtr)), writeSize);
-        pixelPtr += plane.planeDesc.rowByteStride;
-        linesRemaining--;
-    }
-}
 #endif // VN_LCEVC_PIXEL_PROCESSING_TEST_PLANE_H

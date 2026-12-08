@@ -66,7 +66,7 @@ static inline uint32_t ldcVectorReserved(const LdcVector* vector);
  */
 static inline uint32_t ldcVectorSize(const LdcVector* vector);
 
-/*! Test if the vector is empty.`
+/*! Test if the vector is empty.
  *
  * @param[in] vector            An initialized vector.
  * @return                      True if the vector is empty.

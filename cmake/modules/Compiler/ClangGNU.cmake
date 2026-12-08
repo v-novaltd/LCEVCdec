@@ -27,6 +27,10 @@ if (VN_SDK_MINIMUM_LIB_SIZE)
         string(APPEND CMAKE_CXX_FLAGS_RELEASE
                " -fvirtual-function-elimination -fwhole-program-vtables")
     endif ()
+
+    # Clang can use GNU ld, which does not support identical code folding.
+    include(CheckLinkerFlag)
+    check_linker_flag(CXX "-Wl,--icf=all" VN_SDK_LINKER_SUPPORTS_ICF)
 endif ()
 
 if (VN_SDK_FUZZER)

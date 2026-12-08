@@ -23,6 +23,8 @@ layout(local_size_x_id = SPECID_LOCAL_SIZE_X, local_size_y_id = SPECID_LOCAL_SIZ
 
 layout(rgba8, set = 0, binding = 1) uniform restrict writeonly image2D dstImage;
 
+const int outputBitDepth = 8;
+#include "convert_out_fixed_quantization.glsl"
 #include "convert_out_image_common.glsl"
 
 void main()
@@ -32,21 +34,18 @@ void main()
     const int x = blockX << 1;
     const int y = blockY << 1;
 
-    if (x >= width || y >= height) {
+    if (x >= pc.width || y >= pc.height) {
         return;
     }
 
-    const ivec2 y0 = loadInternalPair(blockX, y, containerStrideY, containerOffsetY,
-                                      containerStrideTemporalY, containerOffsetTemporalY);
-    const ivec2 y1 = loadInternalPair(blockX, y + 1, containerStrideY, containerOffsetY,
-                                      containerStrideTemporalY, containerOffsetTemporalY);
+    const ivec2 y0 = loadInternalPair(blockX, y, pc.containerStrideY, pc.containerOffsetY,
+                                      pc.containerStrideTemporalY, pc.containerOffsetTemporalY);
+    const ivec2 y1 = loadInternalPair(blockX, y + 1, pc.containerStrideY, pc.containerOffsetY,
+                                      pc.containerStrideTemporalY, pc.containerOffsetTemporalY);
 
-    const vec2 uv = loadChroma(blockX, blockY, 7, 255);
-    imageStore(dstImage, ivec2(x, y), vec4(yuvToRgb601(internalToUnorm(y0.x, 7, 255), uv.x, uv.y), 1.0));
-    imageStore(dstImage, ivec2(x + 1, y),
-               vec4(yuvToRgb601(internalToUnorm(y0.y, 7, 255), uv.x, uv.y), 1.0));
-    imageStore(dstImage, ivec2(x, y + 1),
-               vec4(yuvToRgb601(internalToUnorm(y1.x, 7, 255), uv.x, uv.y), 1.0));
-    imageStore(dstImage, ivec2(x + 1, y + 1),
-               vec4(yuvToRgb601(internalToUnorm(y1.y, 7, 255), uv.x, uv.y), 1.0));
+    const vec2 uv = loadChroma(blockX, blockY);
+    imageStore(dstImage, ivec2(x, y), vec4(yuvToRgb(float(toOutputValue(y0.x)), uv), 1.0));
+    imageStore(dstImage, ivec2(x + 1, y), vec4(yuvToRgb(float(toOutputValue(y0.y)), uv), 1.0));
+    imageStore(dstImage, ivec2(x, y + 1), vec4(yuvToRgb(float(toOutputValue(y1.x)), uv), 1.0));
+    imageStore(dstImage, ivec2(x + 1, y + 1), vec4(yuvToRgb(float(toOutputValue(y1.y)), uv), 1.0));
 }

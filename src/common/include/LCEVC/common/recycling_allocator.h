@@ -41,7 +41,7 @@ typedef struct ldcMemoryRecyclingAllocator ldcMemoryRecyclingAllocator;
  * @param[in]       parentAllocator         The underlying allocator to allocate blocks from.
  * @param[in]       size                    Number of blocks to keep for recycling
  *
- * @return          A pointer to an allocator - as passed in via `recyclingAllocator
+ * @return          A pointer to an allocator - as passed in via `recyclingAllocator`
  */
 LdcMemoryAllocator* ldcRecyclingAllocatorInitialize(ldcMemoryRecyclingAllocator* recyclingAllocator,
                                                     LdcMemoryAllocator* parentAllocator, uint32_t size);

@@ -45,6 +45,19 @@ struct VulkanUpscaleArgs
     VulkanFrameContext* context{};
 };
 
+// A fused YUV in -> 2D upscale -> RGBA out conversion.
+struct VulkanUpscaleToRgbaArgs
+{
+    PictureVulkan* src{};
+    PictureVulkan* dst{};
+    uint8_t bitDepth{}; // Source sample depth: 8 or 10, matching the planar source format
+    bool pa{};
+    VulkanFrameContext* context{};
+    LdpMatrixCoefficients matrixCoefficients{LdpMatrixCoefficientsUnspecified};
+    LdpColorRange colorRange{LdpColorRangeUnknown};
+    const PictureVulkan* temporalLuma{};
+};
+
 struct VulkanApplyCommonArgs
 {
     PictureVulkan* picture{}; // nullptr for temporal apply
@@ -57,6 +70,7 @@ struct VulkanApplyCommonArgs
     bool tuRasterOrder{}; // true when tiles are in raster order
     PictureVulkan* temporalPicture{};
     VulkanFrameContext* context{};
+    bool temporalRefresh{};
 };
 
 struct VulkanApplyTileArgs
@@ -88,6 +102,9 @@ struct VulkanConvertOutArgs
     bool addTemporal{false};
     uint8_t numEnhancedPlanes{};
     VulkanFrameContext* context{};
+    // YCbCr description of the picture, used to convert to RGB destinations.
+    LdpMatrixCoefficients matrixCoefficients{LdpMatrixCoefficientsUnspecified};
+    LdpColorRange colorRange{LdpColorRangeUnknown};
 };
 
 } // namespace lcevc_dec::pipeline_vulkan

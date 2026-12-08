@@ -80,9 +80,6 @@ typedef struct LdcTaskThread
     // Current task part being processed by this thread
     LdcTaskPart part;
 
-    // Pointer to first ready task on this thread
-    // Once stable - ready lists will move to be per-thread.
-    // LdcTask* readyTasks;
 } LdcTaskThread;
 
 /*! Running state of task.
@@ -140,10 +137,6 @@ typedef struct LdcTask
 
     // Next task in waiting list
     LdcTask* nextTask;
-
-    // For future LBS control, will `:
-    //  - uint32_t stopSplittingThreshold;
-    //  - int32_t profitableParallelismThreshold;
 
     // The output value from the task
     void* outputValue;

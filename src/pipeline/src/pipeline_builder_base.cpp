@@ -17,6 +17,8 @@
 //
 #include <LCEVC/common/threads.h>
 
+#include <algorithm>
+
 namespace lcevc_dec::pipeline {
 using namespace common;
 
@@ -49,8 +51,8 @@ void PipelineBuilderBase::setDefaultThreadCount(PipelineConfigBase& configuratio
     // Special case for Android, 4 threads often give better performance on mobile
     configuration.numThreads = 4;
 #else
-    // Set default thread count - number of platform cores, plus 1 for main thread
-    configuration.numThreads = threadNumCores();
+    // Set default thread count - number of platform cores, plus 1 for main thread, capped at 8
+    configuration.numThreads = std::min(threadNumCores(), 8);
 #endif
 }
 

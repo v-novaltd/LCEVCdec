@@ -1,6 +1,7 @@
 API
 ===
 
+Public C API for standard integrations. This API is stable and any breaking changes will be communicated with a major version bump to the project. New, non-breaking, API features may be added in minor versions and will be communicated via release notes.
 
 Data Structures
 ---------------
@@ -184,7 +185,7 @@ Option                      Type       Default          Description
                                                         Debugger (e.g. the Visual Studio console).
 ``disable_simd``            boolean    false            If true, no SIMD (SSE, NEON, etc.) will be used.
 ``disable_avx``             boolean    false            If true, AVX will not be used, but SSE remains enabled.
-``passthrough_mode``        int        0                Determines if the Decoder runs in passthrough mode never (-1),
+``passthrough_mode``        int        2                Determines if the Decoder runs in passthrough mode never (-1),
                                                         always (1), only when LCEVC Enhancement data is missing (0), or
                                                         when LCEVC Enhancement data is missing but with upscaling still
                                                         applied such that the output resolution does not drop (2).
@@ -229,8 +230,10 @@ Option                      Type       Default          Description
 ``vulkan_device``           int        -1               If greater or equal to zero - choose the indexed Vulkan device,
                                                         otherwise choose the 'best' device.
 ``vulkan_validation``       boolean    isDebugBuild     True if any available Vulkan validation layer should be used.
+                                                        Unavailable with ``VN_SDK_MINIMUM_LIB_SIZE``.
 ``vulkan_timestamps``       int        0                If greater than 0, the number of shader timestamps to record
                                                         and report in Debug log.
+                                                        Unavailable with ``VN_SDK_MINIMUM_LIB_SIZE``.
 ``vulkan_contexts``         int        1                The number of distinct Vulkan contexts that can be in-flight.
 ``will_render``             bool       false            Informs the Vulkan pipeline at initialization to set up for
                                                         rendering to a window via the render API, enabling the

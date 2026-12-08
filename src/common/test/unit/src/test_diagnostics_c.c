@@ -27,7 +27,6 @@ bool diagnosticsTestCLog(void)
     VNLogInfo("Test %d", INT_MIN);
     VNLogInfo("Test %u", 9769876);
     VNLogInfo("Test %u", 0);
-    //    VNLogInfo("Test %u", UINT_MAX);
 
     VNLogInfo("Test %s", "string");
 
